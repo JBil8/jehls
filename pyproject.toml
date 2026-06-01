@@ -1,5 +1,5 @@
 [project]
-name = "jax-ehl"
+name = "jax-ehl-3d"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -16,3 +16,10 @@ dependencies = [
     "tqdm>=4.67.2",
     "typer>=0.21.1",
 ]
+
+[tool.uv.sources]
+jax = { index = "jax-cuda" }
+
+[[tool.uv.index]]
+name = "jax-cuda"
+url = "https://storage.googleapis.com/jax-releases/jax_cuda_releases.html"

@@ -18,7 +18,7 @@ def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray,
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
     
     # Execute matrix-free GMRES
-    p_new, info = gmres(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter)
+    p_new, info = gmres(A_op, b, x0=p_guess, tol=tol, restart=20, maxiter=maxiter)
     
     # # Apply cavitation boundary condition (Reynolds/Gumbel)
     # # Pressure in a thin film cannot drop below the vapor pressure (assumed 0 here)
