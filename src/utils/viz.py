@@ -1,65 +1,99 @@
+import h5py
+import numpy as np
 import matplotlib.pyplot as plt
-import jax.numpy as jnp
-from typing import List
 
-def get_radial_slice(field_2d, grid_cfg):
-    """
-    Extracts a 1D slice from the center of the 2D field.
-    Returns (radius_axis, field_1d).
-    Assumes field is centered at (N/2, N/2).
-    """
-    N = grid_cfg.N
-    dx = grid_cfg.dx
-    center_idx = N // 2
-    
-    # Create radial axis starting from 0 to L/2
-    # We take the right half of the center row
-    r_axis = jnp.arange(N - center_idx) * dx
-    field_slice = field_2d[center_idx, center_idx:]
-    
-    return r_axis, field_slice
+def compute_flux(p, h, dr):
+    """Computes radial fluid flux q = h^3 * (dp/dr)."""
+    dp_dr = np.gradient(p, dr, axis=-1, edge_order=2)
+    return (h**3) * dp_dr
 
-def plot_paper_reproduction(state, history_D, history_F, times, grid_cfg, save_path=None):
+def plot_simulation_results(h5_file: str, group_path: str = "/", exponent: float = 2.0):
     """
-    Generates a summary plot matching Liu et al. Fig 4/7.
+    Plots macroscopic scalars and spatiotemporal fields from the HDF5 file.
+    group_path: e.g., 'Stokes_1000.0/Shape_2.0' for parametric studies, or '/' for single runs.
     """
-    fig, ax = plt.subplots(1, 3, figsize=(18, 5))
+    with h5py.File(h5_file, "r") as f:
+        # Load Grids
+        r = f["r_grid"][:]
+        dr = r[1] - r[0]
+        
+        node = f[group_path] if group_path != "/" else f
+        
+        # Load Scalars
+        Force = node["Force"][:]
+        hc = node["Central_h"][:]
+        V = node["V"][:]
+        
+        # Trim time array to match early termination if applicable
+        t = f["time_grid"][:len(V)]
+        
+        # Load Snapshots
+        w_snap = node["w_snapshots"][:]
+        p_snap = node["p_snapshots"][:]
+        D_snap = node["D_snapshots"][:]
+
+    # ---------------------------------------------------------
+    # Figure 1: Macroscopic Scalars
+    # ---------------------------------------------------------
+    fig, axs = plt.subplots(3, 1, figsize=(8, 10), sharex=True)
     
-    # 1. Indenter Trajectory (D vs t)
-    ax[0].plot(times, history_D, linewidth=2)
-    ax[0].set_xlabel("Dimensionless Time")
-    ax[0].set_ylabel("Gap Position D")
-    ax[0].set_title("Indenter Trajectory")
-    ax[0].grid(True, alpha=0.3)
+    axs[0].plot(t, Force, 'k-', lw=2)
+    axs[0].set_ylabel("Total Force")
+    axs[0].grid(True)
     
-    # 2. Force History (F vs t)
-    ax[1].plot(times, history_F, color='orange', linewidth=2)
-    ax[1].set_xlabel("Dimensionless Time")
-    ax[1].set_ylabel("Total Force (Load)")
-    ax[1].set_title("Force Response")
-    ax[1].grid(True, alpha=0.3)
+    axs[1].plot(t, hc, 'b-', lw=2)
+    axs[1].set_ylabel("Central Thickness ($h_c$)")
+    axs[1].grid(True)
     
-    # 3. Final Pressure Profile (p vs r)
-    r, p = get_radial_slice(state.p, grid_cfg)
-    ax[2].plot(r, p, color='green', linewidth=2, label=f"t={state.t:.2f}")
-    ax[2].set_xlabel("Radius r (Dimensionless)")
-    ax[2].set_ylabel("Pressure p")
-    ax[2].set_title("Final Pressure Profile")
-    ax[2].legend()
-    ax[2].grid(True, alpha=0.3)
+    axs[2].plot(t, V, 'r-', lw=2)
+    axs[2].set_ylabel("Velocity ($V$)")
+    axs[2].set_xlabel("Time")
+    axs[2].grid(True)
     
+    fig.suptitle(f"Macroscopic Dynamics ({group_path})")
     plt.tight_layout()
-    
-    if save_path:
-        plt.savefig(save_path)
-        print(f"Plot saved to {save_path}")
-    else:
-        plt.show()
 
-def plot_field_2d(field, title="Field"):
-    """Quick debug visualization for 2D fields."""
-    plt.figure()
-    plt.imshow(field, origin='lower', cmap='viridis')
-    plt.colorbar()
-    plt.title(title)
+    # ---------------------------------------------------------
+    # Figure 2: Spatial Fields (Deformation, Pressure, Flux)
+    # ---------------------------------------------------------
+    fig2, axs2 = plt.subplots(3, 1, figsize=(8, 10), sharex=True)
+    
+    # Select 5 evenly spaced snapshots for visualization
+    num_snaps = w_snap.shape[0]
+    indices = np.linspace(0, num_snaps - 1, 5, dtype=int)
+    
+    colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
+    
+    for idx, c in zip(indices, colors):
+        w = w_snap[idx]
+        p = p_snap[idx]
+        D = D_snap[idx]
+        
+        # Reconstruct h based on geometry
+        h = D + 0.5 * r**exponent - w
+        
+        # Calculate flux
+        flux = compute_flux(p, h, dr)
+        
+        label = f"Snap {idx}"
+        axs2[0].plot(r, w, color=c, label=label)
+        axs2[1].plot(r, p, color=c)
+        axs2[2].plot(r, flux, color=c)
+
+    axs2[0].set_ylabel("Elastic Deformation ($w$)")
+    axs2[0].legend()
+    axs2[0].grid(True)
+    
+    axs2[1].set_ylabel("Pressure ($p$)")
+    axs2[1].grid(True)
+    
+    axs2[2].set_ylabel("Fluid Flux ($q$)")
+    axs2[2].set_xlabel("Radial Distance ($r$)")
+    axs2[2].grid(True)
+    
+    fig2.suptitle(f"Spatial Fields Over Time ({group_path})")
+    plt.tight_layout()
     plt.show()
+
+if __name__ == "__main__":
+    plot_simulation_results("parametric_study.h5", group_path="Stokes_1000.0/Shape_2.0", exponent=2.0)

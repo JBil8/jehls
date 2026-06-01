@@ -1,40 +1,73 @@
+import h5py
+import jax
 import numpy as np
-import os
-import jax.numpy as jnp
-from ..state import SimState
+from typing import List
+from src.state import SimulationState
+from config import GridConfig
 
-def save_checkpoint(path: str, state: SimState, meta_data: dict = None):
-    """
-    Saves the SimState to a .npz file.
-    """
-    # Convert JAX arrays to Numpy for saving
-    data = {
-        'p': np.array(state.p),
-        'w_normal': np.array(state.w_normal),
-        'D': np.array(state.D),
-        'V': np.array(state.V),
-        't': np.array(state.t)
-    }
-    
-    if meta_data:
-        data.update(meta_data)
+class StateRecorder:
+    def __init__(self, record_interval: int, grid: GridConfig):
+        self.record_interval = record_interval
+        self.dx = grid.dx
+        self.N = grid.N
         
-    # Create directory if it doesn't exist
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    np.savez(path, **data)
-    print(f"Checkpoint saved: {path}")
+        self.history_p: List[np.ndarray] = []
+        self.history_h: List[np.ndarray] = []
+        self.history_D: List[float] = []
+        self.history_V: List[float] = []
+        self.history_t: List[float] = []
+        
+        # New macroscopic metrics
+        self.history_F: List[float] = []
+        self.history_hc: List[float] = []
 
-def load_checkpoint(path: str) -> SimState:
-    """
-    Loads a SimState from a .npz file.
-    """
-    data = np.load(path)
-    
-    # Convert back to JAX arrays (if needed immediately, though JAX accepts NP)
-    return SimState(
-        p=jnp.array(data['p']),
-        w_normal=jnp.array(data['w_normal']),
-        D=jnp.array(data['D']),
-        V=jnp.array(data['V']),
-        t=jnp.array(data['t'])
-    )
+    def record(self, state: SimulationState):
+        """
+        Pulls data from the GPU asynchronously and computes macroscopic scalars on the host.
+        """
+        if state.step % self.record_interval == 0:
+            p_host = jax.device_get(state.p)
+            h_host = jax.device_get(state.h)
+            
+            self.history_p.append(p_host)
+            self.history_h.append(h_host)
+            self.history_D.append(float(state.D))
+            self.history_V.append(float(state.V))
+            self.history_t.append(float(state.t))
+            
+            # 2D Integral for total force
+            force = float(np.sum(p_host) * self.dx**2)
+            self.history_F.append(force)
+            
+            # Central thickness: average of the 4 innermost cells for an even grid
+            mid = self.N // 2
+            hc = float(np.mean(h_host[mid-1:mid+1, mid-1:mid+1]))
+            self.history_hc.append(hc)
+
+    def export_hdf5(self, filename: str, grid: GridConfig):
+        """
+        Writes the buffered contiguous data to disk sequentially.
+        """
+        print(f"Exporting data to {filename}...")
+        
+        P_arr = np.stack(self.history_p, axis=0)
+        H_arr = np.stack(self.history_h, axis=0)
+        
+        x = np.linspace(-grid.L/2, grid.L/2, grid.N, endpoint=False) + grid.dx/2
+        
+        with h5py.File(filename, "w") as f:
+            # Grid
+            f.create_dataset("x_grid", data=x)
+            
+            # 1D Time Series
+            f.create_dataset("time", data=np.array(self.history_t))
+            f.create_dataset("D", data=np.array(self.history_D))
+            f.create_dataset("V", data=np.array(self.history_V))
+            f.create_dataset("Force", data=np.array(self.history_F))
+            f.create_dataset("h_central", data=np.array(self.history_hc))
+            
+            # 3D Spatiotemporal Data (t, x, y)
+            f.create_dataset("p_snapshots", data=P_arr, compression="gzip", compression_opts=4)
+            f.create_dataset("h_snapshots", data=H_arr, compression="gzip", compression_opts=4)
+            
+        print("Export complete.")
