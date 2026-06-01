@@ -1,25 +1,22 @@
 [project]
 name = "jax-ehl-3d"
 version = "0.1.0"
-description = "Add your description here"
+description = "2D EHL Solver"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = "==3.12.*"
 dependencies = [
-    "flax>=0.12.7",
-    "h5py>=3.16.0",
-    "jax[cuda12]>=0.9.0",
-    "matplotlib>=3.10.8",
-    "numpy>=2.4.1",
-    "pydantic>=2.12.5",
-    "pytest>=9.0.3",
-    "scipy>=1.17.0",
-    "tqdm>=4.67.2",
-    "typer>=0.21.1",
+    "jax[cuda12]==0.4.35",
+    "flax>=0.8.0",
+    "h5py>=3.11.0",
+    "matplotlib>=3.9.0",
+    "numpy>=1.26.0",
+    "pydantic>=2.7.0",
+    "pytest>=8.0.0",
+    "scipy>=1.13.0",
+    "tqdm>=4.66.0",
+    "typer>=0.12.0",
 ]
 
-[tool.uv.sources]
-jax = { index = "jax-cuda" }
-
-[[tool.uv.index]]
-name = "jax-cuda"
-url = "https://storage.googleapis.com/jax-releases/jax_cuda_releases.html"
+[tool.uv]
+# Strictly target the cluster's architecture
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

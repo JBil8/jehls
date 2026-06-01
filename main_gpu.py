@@ -1,7 +1,7 @@
 import os
 # Ensure JAX targets the GPU and forces 64-bit precision
-# os.environ["JAX_PLATFORM_NAME"] = "cuda"
-# os.environ["JAX_ENABLE_X64"] = "True"
+os.environ["JAX_PLATFORM_NAME"] = "cuda"
+os.environ["JAX_ENABLE_X64"] = "True"
 
 import time
 import jax

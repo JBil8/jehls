@@ -3,10 +3,10 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
-#SBATCH --partition=gpu
-#SBATCH --gres=gpu:h100:1
-#SBATCH --time=12:00:00
+#SBATCH --mem=32G
+#SBATCH --gpus=1
+#SBATCH --partition=h100
+#SBATCH --time=2:00:00
 #SBATCH --output=logs/ehl_%j.out
 #SBATCH --error=logs/ehl_%j.err
 
@@ -14,17 +14,13 @@
 set -e
 
 module purge
-module load cuda/12.1.1 # Uncomment if Kuma requires system CUDA instead of pip wheels
+module load nvhpc/24.7-mpi
+module load cuda/12.5.1
 
-# Navigate to your repository
-cd /path/to/your/cloned/repo
-
-# Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p results
 
 # Sync the uv environment (installs dependencies from pyproject.toml)
 uv sync
 
 # Run the simulation
-uv run python main.py
+uv run python main_gpu.py
