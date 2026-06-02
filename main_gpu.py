@@ -55,7 +55,7 @@ def main():
     print(f"Running on Devices: {jax.devices()}")
     
     # Grid definition
-    grid = GridConfig(N=256, L=6.0) # Expanded resolution for GPU execution
+    grid = GridConfig(N=512, L=6.0) # Expanded resolution for GPU execution
     phys = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
     
     NT_ini = 100

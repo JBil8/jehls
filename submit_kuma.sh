@@ -1,26 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=jax_ehl_2d
-#SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --job-name=jax_ehl
+#SBATCH --partition=gpu
 #SBATCH --gpus=1
-#SBATCH --partition=h100
-#SBATCH --time=2:00:00
-#SBATCH --output=logs/ehl_%j.out
-#SBATCH --error=logs/ehl_%j.err
+#SBATCH --time=04:00:00
 
-# Exit on error
-set -e
+# 1. Load the cluster's CUDA 12 module (verify the exact module name with your HPC docs)
+module load cuda/12.2
 
-module purge
-module load nvhpc/24.7-mpi
-module load cuda/12.5.1
+# 2. Sync the environment with the GPU dependencies
+uv sync --extra gpu
 
-mkdir -p logs
-
-# Sync the uv environment (installs dependencies from pyproject.toml)
-uv sync
-
-# Run the simulation
-uv run python main_gpu.py
+# 3. Run the application
+uv run python your_main_script.py

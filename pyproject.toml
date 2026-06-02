@@ -1,11 +1,10 @@
 [project]
 name = "jax-ehl-3d"
 version = "0.1.0"
-description = "2D EHL Solver"
+description = "3D EHL Solver"
 readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
-    "jax[cuda12]==0.4.35",
     "flax>=0.8.0",
     "h5py>=3.11.0",
     "matplotlib>=3.9.0",
@@ -17,6 +16,6 @@ dependencies = [
     "typer>=0.12.0",
 ]
 
-[tool.uv]
-# Strictly target the cluster's architecture
-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+[project.optional-dependencies]
+cpu = ["jax[cpu]==0.4.35"]
+gpu = ["jax[cuda12]==0.4.35"]
