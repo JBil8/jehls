@@ -1,7 +1,7 @@
 import os
 # Ensure JAX targets the GPU and forces 64-bit precision
-# os.environ["JAX_PLATFORM_NAME"] = "cuda"
-# os.environ["JAX_ENABLE_X64"] = "True"
+os.environ["JAX_PLATFORM_NAME"] = "cuda"
+os.environ["JAX_ENABLE_X64"] = "True"
 
 import time
 import jax
@@ -35,7 +35,7 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
         Force = jnp.sum(p_new) * grid.dx**2
         V_new = state.V + Force * phys.dt
         D_new = state.D + V_new * phys.dt
-        h_new = D_new + rigid_shape - w_new
+        h_new = D_new + rigid_shape + w_new
         
         state_next = state.replace(
             p=p_new, w=w_new, h=h_new, D=D_new, V=V_new, 
@@ -55,8 +55,8 @@ def main():
     print(f"Running on Devices: {jax.devices()}")
     
     # Grid definition
-    grid = GridConfig(N=128, L=2.0) # Expanded resolution for GPU execution
-    phys = PhysicsConfig(dt=1e-4, stokes=1000.0, E_star=1.0)
+    grid = GridConfig(N=256, L=2.0) # Expanded resolution for GPU execution
+    phys = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
     
     NT_ini = 100
     NT_total = 5000
@@ -84,7 +84,7 @@ def main():
         # solve_pressure is wrapped inside step_prescribed
         p_new, _ = solve_pressure(state.p, state.w, state.h, V_ini[i+1], K_fft, phys.dt, grid.dx, phys.stokes, phys.E_star)
         w_new = compute_deformation(p_new, K_fft, phys.E_star)
-        state = state.replace(p=p_new, w=w_new, h=D_ini[i+1] + rigid_shape - w_new, D=D_ini[i+1], V=V_ini[i+1], t=state.t + phys.dt, step=state.step + 1)
+        state = state.replace(p=p_new, w=w_new, h=D_ini[i+1] + rigid_shape + w_new, D=D_ini[i+1], V=V_ini[i+1], t=state.t + phys.dt, step=state.step + 1)
 
     # 2. Compile coupled dynamics chunk operator
     print("Compiling GPU chunk loop...")

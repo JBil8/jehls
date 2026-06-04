@@ -14,7 +14,7 @@ jax.config.update("jax_enable_x64", True)
 def test_operator_linearity(N):
     """
     Strictly verifies that the semi-implicit Jacobian operator is perfectly linear 
-    with respect to the pressure field. GMRES will fail if this is false.
+    with respect to the pressure field. Solver will fail if this is false.
     """
     L = 2.0
     dx = L / N

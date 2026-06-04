@@ -17,7 +17,7 @@ def apply_linear_operator(p: jnp.ndarray, h_old: jnp.ndarray, K_fft: jnp.ndarray
     div_p = reynolds_divergence(p, h_old, dx)
     
     # Assemble the linear operator
-    return -w_p - dt * stokes * div_p
+    return w_p - dt * stokes * div_p
 
 @jit
 def build_rhs(w_old: jnp.ndarray, V_new: float, dt: float) -> jnp.ndarray:
@@ -25,4 +25,4 @@ def build_rhs(w_old: jnp.ndarray, V_new: float, dt: float) -> jnp.ndarray:
     Builds the known right-hand side vector for the semi-implicit GMRES solve.
     b = -w_old - V_new * dt
     """
-    return -w_old - V_new * dt
+    return w_old - V_new * dt
