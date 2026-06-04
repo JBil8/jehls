@@ -12,7 +12,8 @@ class SimulationState:
     t: float
     step: int
 
-def create_initial_state(grid: GridConfig, D_init: float, V_init: float, t_init: float = 0.0) -> SimulationState:
+def create_initial_state(grid: GridConfig, D_init: float, V_init: float,
+                         t_init: float = 0.0) -> SimulationState:
     """
     Initializes the PyTree state. All arrays are explicitly sized and typed.
     """
@@ -27,8 +28,7 @@ def create_initial_state(grid: GridConfig, D_init: float, V_init: float, t_init:
     p0 = jnp.zeros((N, N), dtype=jnp.float64)
     w0 = jnp.zeros((N, N), dtype=jnp.float64)
     
-    # Assuming parabolic indenter: h = D + r^2 / (2R) - w. 
-    # R is implicitly 1 in the dimensionless geometry.
+    # TODO: Generalize to arbitrary initial shapes with grad and vmap
     h0 = D_init + R2 / 2.0 - w0
     
     return SimulationState(

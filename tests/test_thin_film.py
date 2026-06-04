@@ -64,17 +64,15 @@ def test_squeeze_film_analytical(N):
     # Compute numerical divergence
     div_num = reynolds_divergence(p, h, dx)
     
-    # As mathematically derived, ∇·(h³∇p) for this specific setup evaluates exactly to -12V
+    # ∇·(h³∇p) for this setup evaluates exactly to -12V
     div_ana = -12.0 * V * jnp.ones_like(div_num)
     
-    # Check interior cells (avoiding the forced 0.0 Dirichlet padding at the absolute edges)
+    # Avoiding the forced 0.0 Dirichlet padding at the absolute edges
     num_interior = div_num[1:-1, 1:-1]
     ana_interior = div_ana[1:-1, 1:-1]
     
     error = float(jnp.max(jnp.abs(num_interior - ana_interior)))
     
-    # A conservative tolerance since finite difference over a highly nonlinear curve 
-    # (1/h^2) naturally carries some O(dx^2) truncation offset
     tolerance = 5e-2
     assert error < tolerance, f"Squeeze film test N={N} failed. Max error {error:.2e}"
 

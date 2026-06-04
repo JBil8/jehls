@@ -8,15 +8,15 @@ def apply_linear_operator(p: jnp.ndarray, h_old: jnp.ndarray, K_fft: jnp.ndarray
                           dt: float, dx: float, stokes: float, E_star: float) -> jnp.ndarray:
     """
     Computes the action of the semi-implicit Jacobian on the pressure field p.
-    L(p) = -w(p) - dt * St * ∇·(h_old³ ∇p)
+    L(p) = -w(p) - dt * St * div(h_old³ grad(p))
     """
-    # 1. Compute elastic deformation for the trial pressure
+    # Compute elastic deformation for the trial pressure
     w_p = compute_deformation(p, K_fft, E_star) 
     
-    # 2. Compute conservative finite volume divergence
+    # Compute conservative finite volume divergence
     div_p = reynolds_divergence(p, h_old, dx)
     
-    # 3. Assemble the linear operator
+    # Assemble the linear operator
     return -w_p - dt * stokes * div_p
 
 @jit

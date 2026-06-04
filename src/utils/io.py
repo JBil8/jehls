@@ -11,13 +11,14 @@ class StateRecorder:
         self.dx = grid.dx
         self.N = grid.N
         
+        # Local metrics
         self.history_p: List[np.ndarray] = []
         self.history_h: List[np.ndarray] = []
         self.history_D: List[float] = []
         self.history_V: List[float] = []
         self.history_t: List[float] = []
         
-        # New macroscopic metrics
+        # Global metrics
         self.history_F: List[float] = []
         self.history_hc: List[float] = []
 
