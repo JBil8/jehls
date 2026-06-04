@@ -29,7 +29,7 @@ class SimulationConfig:
     tolerance: float = 1e-6
 
 # --- Define the global parameters here ---
-grid_cfg = GridConfig(N=128, L=3.0)
+grid_cfg = GridConfig(N=1024, L=3.0)
 phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
 shape_cfg = ShapeConfig(c=0.5, n=3.0)
 sim_cfg = SimulationConfig(dt=1e-3, NT_ini=100, NT_total=5000,

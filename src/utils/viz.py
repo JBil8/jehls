@@ -1,12 +1,17 @@
 import h5py
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.colors as mpcolors
+import os
 
 def plot_simulation_results(h5_file: str):
     """
     Plots macroscopic scalar histories, centerline cross-sections, 
     and 2D heatmaps at the point of velocity reversal.
     """
+
+    os.makedirs("figures", exist_ok=True)
+
     with h5py.File(h5_file, "r") as f:
         # 1. Load Grids and metadata
         x = f["x_grid"][:]
@@ -51,6 +56,8 @@ def plot_simulation_results(h5_file: str):
     
     fig.suptitle("Macroscopic Kinematics & Force History")
     plt.tight_layout()
+    plt.savefig("figures/macroscopic_histories.png", dpi=300)
+    plt.close(fig)
 
     # ---------------------------------------------------------
     # Figure 2: Centerline Profiles (Slicing the 2D fields at y = 0)
@@ -60,6 +67,8 @@ def plot_simulation_results(h5_file: str):
     num_snaps = p_snapshots.shape[0]
     indices = np.linspace(0, num_snaps - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
+    p_max = np.max(p_snapshots)
+    p_min = np.min(p_snapshots)
     
     for idx, c in zip(indices, colors):
         p_slice = p_snapshots[idx, :, mid]
@@ -75,38 +84,41 @@ def plot_simulation_results(h5_file: str):
     
     axs2[1].set_ylabel("Fluid Pressure ($p$) [y=0 Slice]")
     axs2[1].grid(True)
-    axs2[1].set_ylim(-0.3, 1.5)
+    axs2[1].set_ylim(p_min - 0.1 * abs(p_min), p_max + 0.1 * abs(p_max))
     
     fig2.suptitle("Centerline Spatial Profiles Over Time")
     plt.tight_layout()
+    plt.savefig("figures/centerline_profiles.png", dpi=300)
+    plt.close(fig2)
 
     # ---------------------------------------------------------
     # Figure 3: Spatial Heatmaps at Rebound (V ≈ 0)
     # ---------------------------------------------------------
-    # Identify the index where velocity magnitude is absolute minimum
     idx_rev = np.abs(V).argmin()
     
     fig3, axs3 = plt.subplots(1, 2, figsize=(14, 6))
     extent = [x[0], x[-1], x[0], x[-1]]
     
     # Pressure Heatmap
-    im1 = axs3[0].imshow(p_snapshots[idx_rev], extent=extent, origin='lower', cmap='viridis')
+    im1 = axs3[0].imshow(p_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma')
     axs3[0].set_title(f"Fluid Pressure ($p$) at t = {t[idx_rev]:.3f}")
     axs3[0].set_xlabel("x")
     axs3[0].set_ylabel("y")
     fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04)
     
-    # Deformation Heatmap
-    im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma')
+    # Film Thickness Heatmap
+    im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma', 
+                         norm=mpcolors.LogNorm(vmin=np.min(h_snapshots[idx_rev]), vmax=np.max(h_snapshots[idx_rev])))
     axs3[1].set_title(f"Film Thickness ($h$) at t = {t[idx_rev]:.3f}")
     axs3[1].set_xlabel("x")
+    # colorbar in log scale for better visibility of thin regions
     fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04)
-    
+
     fig3.suptitle("2D Fields at Velocity Reversal")
     plt.tight_layout()
     
-    # Show all figures
-    plt.show()
+    plt.savefig("figures/velocity_reversal_fields.png", dpi=300)
+    plt.close(fig3)
 
 if __name__ == "__main__":
-    plot_simulation_results("results/gpu_simulation_output.h5")
+    plot_simulation_results("results/gpu_simulation_output_parabola.h5")

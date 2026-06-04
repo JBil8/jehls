@@ -3,10 +3,10 @@
 A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for high-performance computing clusters. It couples the Reynolds equation with elastic deformation using FFT-based Boussinesq integrals and solves the semi-implicit system using a matrix-free BiCGSTAB algorithm with a Jacobi preconditioner.
 
 ## Technical Architecture
-* **Core:** JAX (XLA JIT compiled)
+* **Core:** JAX (XLA compiled)
 * **Solver:** Matrix-free BiCGSTAB (`jax.scipy.sparse.linalg.bicgstab`)
-* **Coupling:** Conservative finite volume divergence + FFT-based elastic kernels.
-* **Precision:** Strictly requires 64-bit floating point (`FP64`)
+* **Coupling:** Finite volume lubrication + FFT-based elastic kernels
+* **Precision:** 64-bit floating point (`FP64`)
 * **Environment Management:** `uv`
 
 ## Prerequisites
