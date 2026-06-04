@@ -1,27 +1,35 @@
 #!/bin/bash
-#SBATCH --job-name=jax_test
+#SBATCH --job-name=ehl_3d
 #SBATCH --partition=h100
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
 #SBATCH --gpus=1
-#SBATCH --time=02:20:00
-#SBATCH --output=jax_test_%j.out
+#SBATCH --time=02:00:00
+#SBATCH --output=logs/ehl_%j.out
 
 # Exit on error
 set -e
 
-# Purge cluster modules to prevent LD_LIBRARY_PATH collisions
 module purge
 
-# XLA Flags for Stable GPU Execution
-export XLA_FLAGS="--xla_force_host_platform_device_count=$SLURM_CPUS_PER_TASK"
+# Prevents JAX from hoarding 100% of VRAM and crashing cuSolver.
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export XLA_PYTHON_CLIENT_ALLOCATOR=platform
+export JAX_PLATFORM_NAME=cuda
 
-# Sync the environment strictly based on pyproject.toml
-uv sync
+# Prevents the backend from hanging while searching for a second GPU.
+export NCCL_P2P_DISABLE=1
+export NCCL_IB_DISABLE=1
 
-# Run the application
+# Forces 64-bit precision for the finite volume solver before Python loads.
+export JAX_ENABLE_X64="True"
+# Forces Python to stream print statements to the .out file immediately.
+export PYTHONUNBUFFERED="1"
+
+# This will complete instantly because you already ran it on the login node.
+#uv sync
+
+# 5. Execute Simulation
 uv run python main_gpu.py
