@@ -1,7 +1,7 @@
 import os
 # Ensure JAX targets the GPU and forces 64-bit precision
-os.environ["JAX_PLATFORM_NAME"] = "cuda"
-os.environ["JAX_ENABLE_X64"] = "True"
+# os.environ["JAX_PLATFORM_NAME"] = "cuda"
+# os.environ["JAX_ENABLE_X64"] = "True"
 
 import time
 import jax
@@ -55,8 +55,8 @@ def main():
     print(f"Running on Devices: {jax.devices()}")
     
     # Grid definition
-    grid = GridConfig(N=512, L=6.0) # Expanded resolution for GPU execution
-    phys = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
+    grid = GridConfig(N=128, L=2.0) # Expanded resolution for GPU execution
+    phys = PhysicsConfig(dt=1e-4, stokes=1000.0, E_star=1.0)
     
     NT_ini = 100
     NT_total = 5000

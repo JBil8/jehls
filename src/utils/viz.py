@@ -60,10 +60,10 @@ def plot_simulation_results(h5_file: str):
     # ---------------------------------------------------------
     # Figure 2: Centerline Profiles (Slicing the 2D fields at y = 0)
     # ---------------------------------------------------------
-    fig2, axs2 = plt.subplots(3, 1, figsize=(8, 10), sharex=True)
+    fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
     
     num_snaps = p_snapshots.shape[0]
-    indices = np.linspace(0, num_snaps - 1, 5, dtype=int)
+    indices = np.linspace(0, num_snaps - 1, 20, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
     
     for idx, c in zip(indices, colors):
@@ -71,17 +71,17 @@ def plot_simulation_results(h5_file: str):
         h_2d = h_snapshots[idx]
         
         # Compute the full 2D flux magnitude snapshot
-        flux_2d = compute_flux_2d(p_2d, h_2d, dx)
+        # flux_2d = compute_flux_2d(p_2d, h_2d, dx)
         
         # Extract 1D slices along the horizontal centerline (y = mid)
         p_slice = p_2d[:, mid]
         h_slice = h_2d[:, mid]
-        flux_slice = flux_2d[:, mid]
+        # flux_slice = flux_2d[:, mid]
         
         label = f"t = {t[idx]:.3f}"
         axs2[0].plot(x, h_slice, color=c, label=label)
         axs2[1].plot(x, p_slice, color=c)
-        axs2[2].plot(x, flux_slice, color=c)
+        # axs2[2].plot(x, flux_slice, color=c)
 
     axs2[0].set_ylabel("Film Thickness ($h$) [y=0 Slice]")
     axs2[0].legend()
@@ -89,10 +89,11 @@ def plot_simulation_results(h5_file: str):
     
     axs2[1].set_ylabel("Fluid Pressure ($p$) [y=0 Slice]")
     axs2[1].grid(True)
+    axs2[1].set_ylim(0, 1.0)
     
-    axs2[2].set_ylabel("Flux Magnitude ($||q||$) [y=0 Slice]")
-    axs2[2].set_xlabel("Spatial Coordinate ($x$)")
-    axs2[2].grid(True)
+    # axs2[2].set_ylabel("Flux Magnitude ($||q||$) [y=0 Slice]")
+    # axs2[2].set_xlabel("Spatial Coordinate ($x$)")
+    # axs2[2].grid(True)
     
     fig2.suptitle("Centerline Spatial Profiles Over Time")
     plt.tight_layout()

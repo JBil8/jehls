@@ -14,7 +14,6 @@ jax.config.update("jax_enable_x64", True)
 def test_reynolds_divergence_analytical(N):
     """
     Verifies the conservative finite-volume Reynolds divergence against an exact analytical solution.
-    With float64 enabled, the error will correctly scale down as O(dx^2) for higher N.
     """
     L = 2.0
     dx = L / N
