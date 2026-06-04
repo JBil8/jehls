@@ -1,14 +1,10 @@
 import os
-# Ensure JAX targets the GPU and forces 64-bit precision
-os.environ["JAX_PLATFORM_NAME"] = "cuda"
-os.environ["JAX_ENABLE_X64"] = "True"
-
 import time
 import jax
 import jax.numpy as jnp
 from tqdm import tqdm
 
-from config import GridConfig, PhysicsConfig
+from config import grid_cfg, phys_cfg, shape_cfg, sim_cfg 
 from src.state import SimulationState, create_initial_state
 from src.physics.elasticity import precompute_elastic_kernels, compute_deformation
 from src.solvers.linear import solve_pressure
@@ -28,7 +24,7 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
             p_guess=state.p, w_old=state.w, h_old=state.h, 
             V_new=state.V, K_fft=K_fft, dt=phys.dt, dx=grid.dx, 
             stokes=phys.stokes, E_star=phys.E_star,
-            tol=1e-5, maxiter=50
+            tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
         )
         
         w_new = compute_deformation(p_new, K_fft, phys.E_star)
@@ -49,58 +45,59 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
         return jax.lax.scan(chunk_inner_step, state, None, length=chunk_size)
         
     return scan_fn
+
+def generate_shape(X, Y, c, n):
+    R = jnp.sqrt(X**2 + Y**2)
+    return c * (R ** n)
+
 # ----------------- MAIN EXECUTION -----------------
 
 def main():
     print(f"Running on Devices: {jax.devices()}")
     
-    # Grid definition
-    grid = GridConfig(N=512, L=3.0) # Expanded resolution for GPU execution
-    phys = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
-    
-    NT_ini = 100
-    NT_total = 5000
-    chunk_size = 50  # Number of steps executed entirely on GPU per iteration
-    num_chunks = NT_total // chunk_size
-    
     # Geometry & Kernels
-    x = jnp.linspace(-grid.L/2, grid.L/2, grid.N, endpoint=False) + grid.dx/2
+    x = jnp.linspace(-grid_cfg.L/2, grid_cfg.L/2, grid_cfg.N, endpoint=False) + grid_cfg.dx/2
     X, Y = jnp.meshgrid(x, x, indexing='ij')
-    rigid_shape = (X**2 + Y**2) / 2.0
-    K_fft = precompute_elastic_kernels(grid.N, grid.dx)
+    
+    rigid_shape = generate_shape(X, Y, shape_cfg.c, shape_cfg.n)
+    K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
     
     # Prescribed Initialization Curve
-    t1 = -NT_ini * phys.dt
-    Time_ini = jnp.linspace(t1, 0.0, NT_ini + 1, dtype=jnp.float64)
+    t1 = -sim_cfg.NT_ini * sim_cfg.dt
+    Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
     D_ini = 1.0 - (Time_ini - (Time_ini**2) / (2.0 * t1))
     V_ini = -1.0 + Time_ini / t1
     
-    state = create_initial_state(grid, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
-    recorder = StateRecorder(record_interval=chunk_size, grid=grid)
+    state = create_initial_state(grid_cfg, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
+    recorder = StateRecorder(record_interval=sim_cfg.chunk_size, grid=grid_cfg)
     
-    # 1. Prescribed initialization phase (compiled linear sequence)
     print("Executing initialization phase...")
-    for i in range(NT_ini):
-        # solve_pressure is wrapped inside step_prescribed
-        p_new, _ = solve_pressure(state.p, state.w, state.h, V_ini[i+1], K_fft, phys.dt, grid.dx, phys.stokes, phys.E_star)
-        w_new = compute_deformation(p_new, K_fft, phys.E_star)
-        state = state.replace(p=p_new, w=w_new, h=D_ini[i+1] + rigid_shape + w_new, D=D_ini[i+1], V=V_ini[i+1], t=state.t + phys.dt, step=state.step + 1)
+    for i in range(sim_cfg.NT_ini):
+        p_new, _ = solve_pressure(
+            state.p, state.w, state.h, V_ini[i+1], K_fft, 
+            sim_cfg.dt, grid_cfg.dx, phys_cfg.stokes, phys_cfg.E_star, 
+            tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
+        )
+        w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
+        h_new = D_ini[i+1] + rigid_shape + w_new 
+        
+        state = state.replace(
+            p=p_new, w=w_new, h=h_new, D=D_ini[i+1], V=V_ini[i+1], 
+            t=state.t + sim_cfg.dt, step=state.step + 1
+        )
 
-    # 2. Compile coupled dynamics chunk operator
     print("Compiling GPU chunk loop...")
-    chunk_step_fn = jax.jit(make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size))
+    chunk_step_fn = jax.jit(make_chunk_step(rigid_shape, K_fft, phys_cfg, grid_cfg, sim_cfg.chunk_size))
     
-    # Execute a dummy pass to force compilation before timing begins
     _ = chunk_step_fn(state)
     
     t0 = time.perf_counter()
-    print(f"Simulating {NT_total} coupled steps on GPU across {num_chunks} chunks...")
+    num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
+    print(f"Simulating {sim_cfg.NT_total} coupled steps on GPU across {num_chunks} chunks...")
     
     for _ in tqdm(range(num_chunks)):
-        # Run 50 steps entirely on GPU without returning to Python
         state, (p_history, h_history, D_history, V_history, t_history) = chunk_step_fn(state)
         
-        # Safely extract only the final slice of the chunk to pass to the recorder
         last_state = SimulationState(
             p=p_history[-1], h=h_history[-1], w=state.w,
             D=float(D_history[-1]), V=float(V_history[-1]),
@@ -108,15 +105,13 @@ def main():
         )
         recorder.record(last_state)
         
-        # Check early termination condition
-        if float(state.V) > 0.95 and float(state.D) > 0.95:
+        if float(state.D) > 1.0:
             print(f"\nRebound detected early at t={state.t:.3f}")
             break
 
     print(f"Physics engine execution completed in {time.perf_counter() - t0:.3f} seconds.")
-    
     os.makedirs("results", exist_ok=True)
-    recorder.export_hdf5("results/gpu_simulation_output.h5", grid)
+    recorder.export_hdf5("results/gpu_simulation_output.h5", grid_cfg)
 
 if __name__ == "__main__":
     main()

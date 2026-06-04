@@ -21,6 +21,7 @@ class StateRecorder:
         # Global metrics
         self.history_F: List[float] = []
         self.history_hc: List[float] = []
+        self.minimum_h: List[float] = []
 
     def record(self, state: SimulationState):
         """
@@ -39,6 +40,10 @@ class StateRecorder:
             # 2D Integral for total force
             force = float(np.sum(p_host) * self.dx**2)
             self.history_F.append(force)
+            
+            # Minimum film thickness
+            min_h = float(np.min(h_host))
+            self.minimum_h.append(min_h)
             
             # Central thickness: average of the 4 innermost cells for an even grid
             mid = self.N // 2
@@ -66,6 +71,7 @@ class StateRecorder:
             f.create_dataset("V", data=np.array(self.history_V))
             f.create_dataset("Force", data=np.array(self.history_F))
             f.create_dataset("h_central", data=np.array(self.history_hc))
+            f.create_dataset("h_minimum", data=np.array(self.minimum_h))
             
             # 3D Spatiotemporal Data (t, x, y)
             f.create_dataset("p_snapshots", data=P_arr, compression="gzip", compression_opts=4)

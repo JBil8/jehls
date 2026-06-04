@@ -2,32 +2,22 @@ import h5py
 import numpy as np
 import matplotlib.pyplot as plt
 
-def compute_flux_2d(p_snap, h_snap, dx):
-    """
-    Computes the magnitude of the 2D fluid flux vector: q = h³ * ||∇p||
-    p_snap: (N, N) pressure matrix
-    h_snap: (N, N) film thickness matrix
-    """
-    # Compute 2D spatial gradients
-    dp_dx, dp_dy = np.gradient(p_snap, dx, axis=(0, 1), edge_order=2)
-    grad_p_mag = np.sqrt(dp_dx**2 + dp_dy**2)
-    return (h_snap**3) * grad_p_mag
-
 def plot_simulation_results(h5_file: str):
     """
-    Plots macroscopic scalar histories and centerline cross-sections 
-    of the 2D spatiotemporal fields.
+    Plots macroscopic scalar histories, centerline cross-sections, 
+    and 2D heatmaps at the point of velocity reversal.
     """
     with h5py.File(h5_file, "r") as f:
         # 1. Load Grids and metadata
         x = f["x_grid"][:]
         dx = x[1] - x[0]
         N = len(x)
-        mid = N // 2  # Index corresponding to the centerline (y ≈ 0)
+        mid = N // 2  
         
-        # 2. Load 1D Scalar Time Series (Keys matched to io.py)
+        # 2. Load 1D Scalar Time Series
         Force = f["Force"][:]
         hc = f["h_central"][:]
+        h_min = f["h_minimum"][:]  # Newly added minimum film thickness
         V = f["V"][:]
         D = f["D"][:]
         t = f["time"][:]
@@ -39,20 +29,25 @@ def plot_simulation_results(h5_file: str):
     # ---------------------------------------------------------
     # Figure 1: Macroscopic Scalar Histories
     # ---------------------------------------------------------
-    fig, axs = plt.subplots(3, 1, figsize=(8, 10), sharex=True)
+    fig, axs = plt.subplots(4, 1, figsize=(8, 12), sharex=True)
     
     axs[0].plot(t, Force, 'k-', lw=2)
-    axs[0].set_ylabel("Total Hydrodynamic Force")
+    axs[0].set_ylabel("Total Force")
     axs[0].grid(True)
     
     axs[1].plot(t, hc, 'b-', lw=2)
-    axs[1].set_ylabel("Central Film Thickness ($h_c$)")
+    axs[1].set_ylabel("Central $h$ ($h_c$)")
     axs[1].grid(True)
     
-    axs[2].plot(t, V, 'r-', lw=2)
-    axs[2].set_ylabel("Impactor Velocity ($V$)")
-    axs[2].set_xlabel("Dimensionless Time")
+    axs[2].plot(t, h_min, 'g-', lw=2)
+    axs[2].set_ylabel("Minimum $h$ ($h_{min}$)")
     axs[2].grid(True)
+    
+    axs[3].plot(t, V, 'r-', lw=2)
+    axs[3].axhline(0, color='gray', linestyle='--') # 0-velocity reference line
+    axs[3].set_ylabel("Impactor Velocity ($V$)")
+    axs[3].set_xlabel("Dimensionless Time")
+    axs[3].grid(True)
     
     fig.suptitle("Macroscopic Kinematics & Force History")
     plt.tight_layout()
@@ -63,25 +58,16 @@ def plot_simulation_results(h5_file: str):
     fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
     
     num_snaps = p_snapshots.shape[0]
-    indices = np.linspace(0, num_snaps - 1, 20, dtype=int)
+    indices = np.linspace(0, num_snaps - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
     
     for idx, c in zip(indices, colors):
-        p_2d = p_snapshots[idx]
-        h_2d = h_snapshots[idx]
-        
-        # Compute the full 2D flux magnitude snapshot
-        # flux_2d = compute_flux_2d(p_2d, h_2d, dx)
-        
-        # Extract 1D slices along the horizontal centerline (y = mid)
-        p_slice = p_2d[:, mid]
-        h_slice = h_2d[:, mid]
-        # flux_slice = flux_2d[:, mid]
+        p_slice = p_snapshots[idx, :, mid]
+        h_slice = h_snapshots[idx, :, mid]
         
         label = f"t = {t[idx]:.3f}"
         axs2[0].plot(x, h_slice, color=c, label=label)
         axs2[1].plot(x, p_slice, color=c)
-        # axs2[2].plot(x, flux_slice, color=c)
 
     axs2[0].set_ylabel("Film Thickness ($h$) [y=0 Slice]")
     axs2[0].legend()
@@ -89,16 +75,38 @@ def plot_simulation_results(h5_file: str):
     
     axs2[1].set_ylabel("Fluid Pressure ($p$) [y=0 Slice]")
     axs2[1].grid(True)
-    axs2[1].set_ylim(0, 1.0)
-    
-    # axs2[2].set_ylabel("Flux Magnitude ($||q||$) [y=0 Slice]")
-    # axs2[2].set_xlabel("Spatial Coordinate ($x$)")
-    # axs2[2].grid(True)
+    axs2[1].set_ylim(-0.3, 1.5)
     
     fig2.suptitle("Centerline Spatial Profiles Over Time")
     plt.tight_layout()
+
+    # ---------------------------------------------------------
+    # Figure 3: Spatial Heatmaps at Rebound (V ≈ 0)
+    # ---------------------------------------------------------
+    # Identify the index where velocity magnitude is absolute minimum
+    idx_rev = np.abs(V).argmin()
+    
+    fig3, axs3 = plt.subplots(1, 2, figsize=(14, 6))
+    extent = [x[0], x[-1], x[0], x[-1]]
+    
+    # Pressure Heatmap
+    im1 = axs3[0].imshow(p_snapshots[idx_rev], extent=extent, origin='lower', cmap='viridis')
+    axs3[0].set_title(f"Fluid Pressure ($p$) at t = {t[idx_rev]:.3f}")
+    axs3[0].set_xlabel("x")
+    axs3[0].set_ylabel("y")
+    fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04)
+    
+    # Deformation Heatmap
+    im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma')
+    axs3[1].set_title(f"Film Thickness ($h$) at t = {t[idx_rev]:.3f}")
+    axs3[1].set_xlabel("x")
+    fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04)
+    
+    fig3.suptitle("2D Fields at Velocity Reversal")
+    plt.tight_layout()
+    
+    # Show all figures
     plt.show()
 
 if __name__ == "__main__":
-    # Point directly to your GPU cluster output path
     plot_simulation_results("results/gpu_simulation_output.h5")
