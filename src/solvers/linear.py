@@ -13,13 +13,13 @@ def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray,
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
         
-    # 1. Analytical center-node coefficient for Boussinesq Elasticity (strictly positive)
+    # Analytical center-node coefficient for Boussinesq Elasticity (strictly positive)
     K_00 = (2.0 * dx / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
     
-    # 2. Reynolds diagonal component (strictly positive)
+    # Reynolds diagonal component (strictly positive)
     reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
     
-    # 3. Natural Jacobi Preconditioner
+    # Natural Jacobi Preconditioner
     D = K_00 + reynolds_diag
     
     def M_op(x):

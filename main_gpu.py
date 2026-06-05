@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from tqdm import tqdm
 
-from config import grid_cfg, phys_cfg, shape_cfg, sim_cfg 
+from config import grid_cfg, phys_cfg, shape_cfg, sim_cfg, ShapeType, ShapeConfig 
 from src.state import SimulationState, create_initial_state
 from src.physics.elasticity import precompute_elastic_kernels, compute_deformation
 from src.solvers.linear import solve_pressure
@@ -19,7 +19,7 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
     def chunk_inner_step(carry, _):
         state = carry
         
-        # GMRES solver with explicitly restricted Krylov subspace restarts
+        # BICGSTAB solver with explicitly restricted Krylov subspace restarts
         p_new, info = solve_pressure(
             p_guess=state.p, w_old=state.w, h_old=state.h, 
             V_new=state.V, K_fft=K_fft, dt=phys.dt, dx=grid.dx, 
@@ -41,25 +41,48 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
         return state_next, (p_new, h_new, D_new, V_new, state.t + phys.dt)
     
     def scan_fn(state):
-        # This executes the loop in XLA C++
+        """
+        Executes a chunk of physics steps using jax.lax.scan. 
+        The carry is the simulation state, and the output is a tuple of
+        histories for pressure, film thickness, gap, velocity, and time.
+        """
         return jax.lax.scan(chunk_inner_step, state, None, length=chunk_size)
         
     return scan_fn
 
-def generate_shape(X, Y, c, n):
-    R = jnp.sqrt(X**2 + Y**2)
-    return c * (R ** n)
+def generate_base_shape(X, Y, cfg: ShapeConfig):
+    if cfg.type == ShapeType.AXISYMMETRIC:
+        R = jnp.sqrt(X**2 + Y**2)
+        return cfg.c * (R ** cfg.n)
+        
+    elif cfg.type == ShapeType.ELLIPSOID:
+        # Scales the Y-axis to create an elliptical footprint
+        R_eff = jnp.sqrt(X**2 + (Y * cfg.aspect_ratio)**2)
+        return cfg.c * (R_eff ** cfg.n)
+    
+    else:
+        raise ValueError(f"Unknown shape type: {cfg.type}")
+
+def apply_roughness(base_shape, X, Y, cfg: ShapeConfig):
+    if not cfg.add_roughness:
+        return base_shape
+        
+    # 2D sinusoidal cross-hatch pattern
+    roughness = cfg.rough_amp * jnp.sin(2.0 * jnp.pi * cfg.rough_freq * X) * \
+                                jnp.sin(2.0 * jnp.pi * cfg.rough_freq * Y)
+    return base_shape + roughness
 
 # ----------------- MAIN EXECUTION -----------------
 
 def main():
-    print(f"Running on Devices: {jax.devices()}")
+    print(f"Running on Device: {jax.devices()}")
     
     # Geometry & Kernels
     x = jnp.linspace(-grid_cfg.L/2, grid_cfg.L/2, grid_cfg.N, endpoint=False) + grid_cfg.dx/2
     X, Y = jnp.meshgrid(x, x, indexing='ij')
     
-    rigid_shape = generate_shape(X, Y, shape_cfg.c, shape_cfg.n)
+    base_shape = generate_base_shape(X, Y, shape_cfg)
+    rigid_shape = apply_roughness(base_shape, X, Y, shape_cfg)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
     
     # Prescribed Initialization Curve

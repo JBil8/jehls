@@ -13,13 +13,13 @@ def plot_simulation_results(h5_file: str):
     os.makedirs("figures", exist_ok=True)
 
     with h5py.File(h5_file, "r") as f:
-        # 1. Load Grids and metadata
+        # Load Grids and metadata
         x = f["x_grid"][:]
         dx = x[1] - x[0]
         N = len(x)
         mid = N // 2  
         
-        # 2. Load 1D Scalar Time Series
+        # Load 1D Scalar Time Series
         Force = f["Force"][:]
         hc = f["h_central"][:]
         h_min = f["h_minimum"][:]  # Newly added minimum film thickness
@@ -27,7 +27,7 @@ def plot_simulation_results(h5_file: str):
         D = f["D"][:]
         t = f["time"][:]
         
-        # 3. Load 3D Snapshot Arrays (t, N, N)
+        # Load 3D Snapshot Arrays (t, N, N)
         p_snapshots = f["p_snapshots"][:]
         h_snapshots = f["h_snapshots"][:]
 
@@ -121,4 +121,4 @@ def plot_simulation_results(h5_file: str):
     plt.close(fig3)
 
 if __name__ == "__main__":
-    plot_simulation_results("results/gpu_simulation_output_parabola.h5")
+    plot_simulation_results("results/gpu_simulation_output.h5")
