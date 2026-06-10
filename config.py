@@ -36,12 +36,12 @@ class SimulationConfig:
     NT_ini: int
     NT_total: int
     chunk_size: int
-    max_iter: int = 500
+    max_iter: int = 50
     tolerance: float = 1e-6
 
 # --- Define the global parameters here ---
-grid_cfg = GridConfig(N=128, L=3.0)
+grid_cfg = GridConfig(N=256, L=3.0)
 phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
-shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=0.5)
+shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=1.5)
 sim_cfg = SimulationConfig(dt=1e-3, NT_ini=100, NT_total=5000,
-                           chunk_size=50, max_iter=50, tolerance=1e-5)
+                           chunk_size=50, max_iter=500, tolerance=1e-6)

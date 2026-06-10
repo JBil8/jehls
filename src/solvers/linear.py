@@ -4,6 +4,20 @@ from jax.scipy.sparse.linalg import bicgstab
 from src.physics.residuals import apply_linear_operator, build_rhs
 
 @jax.jit
+def compute_jacobi_preconditioner(h_old: jnp.ndarray, dt: float, dx: float, stokes: float, E_star: float) -> jnp.ndarray:
+    """
+    Computes the diagonal of the linear operator for use as a Jacobi preconditioner.
+    """
+    
+    # Analytical center-node coefficient for Boussinesq Elasticity (strictly positive)
+    K_00 = (4.0 * dx / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
+
+    # Reynolds diagonal component
+    reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
+
+    return K_00 + reynolds_diag
+
+@jax.jit
 def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray, 
                    V_new: float, K_fft: jnp.ndarray, dt: float, dx: float, 
                    stokes: float, E_star: float, tol: float = 1e-6, maxiter: int = 500):
@@ -13,15 +27,8 @@ def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray,
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
         
-    # Analytical center-node coefficient for Boussinesq Elasticity (strictly positive)
-    K_00 = (2.0 * dx / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
-    
-    # Reynolds diagonal component (strictly positive)
-    reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
-    
-    # Natural Jacobi Preconditioner
-    D = K_00 + reynolds_diag
-    
+    D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
+
     def M_op(x):
         return x / D
     

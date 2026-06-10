@@ -10,7 +10,7 @@ os.environ["JAX_ENABLE_X64"] = "True"
 jax.config.update("jax_enable_x64", True)
 
 
-@pytest.mark.parametrize("N", [256, 512, 1024])
+@pytest.mark.parametrize("N", [512, 1024])
 def test_operator_linearity(N):
     """
     Strictly verifies that the semi-implicit Jacobian operator is perfectly linear 

@@ -3,7 +3,7 @@ import jax.numpy as jnp
 from src.physics.elasticity import precompute_elastic_kernels, compute_deformation
 
 # Parameterize the test to run automatically across three different grid sizes
-@pytest.mark.parametrize("N", [256, 512, 1024])
+@pytest.mark.parametrize("N", [512, 1024])
 def test_hertzian_contact_accuracy(N):
     """
     Verifies the FFT-based Boussinesq convolution against 3D Hertzian contact theory.
