@@ -60,6 +60,12 @@ def generate_base_shape(X, Y, cfg: ShapeConfig):
         R_eff = jnp.sqrt(X**2 + (Y * cfg.aspect_ratio)**2)
         return cfg.c * (R_eff ** cfg.n)
     
+    elif cfg.type == ShapeType.LOBE:
+        R = jnp.sqrt(X**2 + Y**2)
+        theta = jnp.arctan2(Y, X)
+        lobe_pattern = 1.0 + cfg.A_lobs * jnp.cos(cfg.n_lobs * theta)
+        return cfg.c * (R ** cfg.n) * lobe_pattern
+
     else:
         raise ValueError(f"Unknown shape type: {cfg.type}")
 

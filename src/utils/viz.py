@@ -43,19 +43,19 @@ def plot_simulation_results(h5_file: str):
     axs[1].plot(t, hc, 'b-', lw=2)
     axs[1].set_ylabel("Central $h$ ($h_c$)")
     axs[1].grid(True)
-    axs[1].set_ylim(0, 1)  
+    # axs[1].set_ylim(0, 1)  
 
     axs[2].plot(t, h_min, 'g-', lw=2)
     axs[2].set_ylabel("Minimum $h$ ($h_{min}$)")
     axs[2].grid(True)
-    axs[2].set_ylim(0, 1) 
+    # axs[2].set_ylim(0, 1) 
     
     axs[3].plot(t, V, 'r-', lw=2)
     axs[3].axhline(0, color='gray', linestyle='--') # 0-velocity reference line
     axs[3].set_ylabel("Impactor Velocity ($V$)")
     axs[3].set_xlabel("Dimensionless Time")
     axs[3].grid(True)
-    axs[3].set_ylim(-1.5, 1.5)
+    # axs[3].set_ylim(-1.5, 1.5)
     
     fig.suptitle("Macroscopic Kinematics & Force History")
     plt.tight_layout()
@@ -68,7 +68,7 @@ def plot_simulation_results(h5_file: str):
     fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
     
     num_snaps = p_snapshots.shape[0]
-    indices = np.linspace(0, num_snaps - 1, 80, dtype=int)
+    indices = np.linspace(0, num_snaps - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
     p_max = np.max(p_snapshots)
     p_min = np.min(p_snapshots)
@@ -84,14 +84,14 @@ def plot_simulation_results(h5_file: str):
     axs2[0].set_ylabel("Film Thickness ($h$) [y=0 Slice]")
     axs2[0].legend()
     axs2[0].grid(True)
-    axs2[0].set_ylim(0, 1)  
+    # axs2[0].set_ylim(0, 1)  
     
     axs2[1].set_ylabel("Fluid Pressure ($p$) [y=0 Slice]")
     axs2[1].grid(True)
     p_min = np.nanmin(p_snapshots)
     p_max = np.nanmax(p_snapshots)
-    # axs2[1].set_ylim(p_min - 0.1 * abs(p_min), p_max + 0.1 * abs(p_max))
-    axs2[1].set_ylim(0, 1)
+    axs2[1].set_ylim(p_min - 0.1 * abs(p_min), p_max + 0.1 * abs(p_max))
+    # axs2[1].set_ylim(0, 1)
     
     fig2.suptitle("Centerline Spatial Profiles Over Time")
     plt.tight_layout()
@@ -116,7 +116,8 @@ def plot_simulation_results(h5_file: str):
     
     # Film Thickness Heatmap
     im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma', 
-                         norm=mpcolors.LogNorm(vmin=np.nanmin(h_snapshots[idx_rev]), vmax=np.nanmax(h_snapshots[idx_rev])))
+                         norm=mpcolors.LogNorm(vmin=1e-6, vmax=np.nanmax(h_snapshots[idx_rev])))
+    print(f"h_snapshots smallest value at rebound: {np.nanmin(h_snapshots[idx_rev]):.2e}")
     axs3[1].set_title(f"Film Thickness ($h$) at t = {t[idx_rev]:.3f}")
     axs3[1].set_xlabel("x")
     # colorbar in log scale for better visibility of thin regions
@@ -129,4 +130,4 @@ def plot_simulation_results(h5_file: str):
     plt.close(fig3)
 
 if __name__ == "__main__":
-    plot_simulation_results("results/gpu_simulation_output.h5")
+    plot_simulation_results("results/gpu_simulation_output_alpha_3.0.h5")

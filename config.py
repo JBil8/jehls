@@ -10,12 +10,16 @@ class PhysicsConfig:
 class ShapeType(Enum):
     AXISYMMETRIC = "axisymmetric"
     ELLIPSOID = "ellipsoid"
+    LOBE = "lobe"
+
 @dataclass
 class ShapeConfig:
     type: ShapeType
     c: float  
     n: float  
     aspect_ratio: float = 1.0
+    n_lobs: int = 3
+    A_lobs: float = 0.1
 
     # roughneees
     add_roughness: bool = False
@@ -40,8 +44,9 @@ class SimulationConfig:
     tolerance: float = 1e-6
 
 # --- Define the global parameters here ---
-grid_cfg = GridConfig(N=256, L=3.0)
+grid_cfg = GridConfig(N=512, L=3.0)
 phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
-shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=1.5)
-sim_cfg = SimulationConfig(dt=1e-3, NT_ini=100, NT_total=5000,
-                           chunk_size=50, max_iter=500, tolerance=1e-6)
+# shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=1.5)
+shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.LOBE, n_lobs=3, A_lobs=0.15)
+sim_cfg = SimulationConfig(dt=5e-4, NT_ini=200, NT_total=10000,
+                           chunk_size=100, max_iter=1000, tolerance=1e-6)
