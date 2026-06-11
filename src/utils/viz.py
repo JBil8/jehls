@@ -116,7 +116,7 @@ def plot_simulation_results(h5_file: str):
     
     # Film Thickness Heatmap
     im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma', 
-                         norm=mpcolors.LogNorm(vmin=1e-6, vmax=np.nanmax(h_snapshots[idx_rev])))
+                         norm=mpcolors.LogNorm(vmin=np.nanmin(h_snapshots[idx_rev]), vmax=np.nanmax(h_snapshots[idx_rev])))
     print(f"h_snapshots smallest value at rebound: {np.nanmin(h_snapshots[idx_rev]):.2e}")
     axs3[1].set_title(f"Film Thickness ($h$) at t = {t[idx_rev]:.3f}")
     axs3[1].set_xlabel("x")
@@ -130,4 +130,4 @@ def plot_simulation_results(h5_file: str):
     plt.close(fig3)
 
 if __name__ == "__main__":
-    plot_simulation_results("results/gpu_simulation_output_alpha_3.0.h5")
+    plot_simulation_results("results/gpu_simulation_output.h5")

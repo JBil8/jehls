@@ -91,10 +91,14 @@ def main():
     rigid_shape = apply_roughness(base_shape, X, Y, shape_cfg)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
     
-    # Prescribed Initialization Curve
+    # Altitude Buffer: Shift the starting height if roughness is active
+    safety_buffer = 0.0
+    if shape_cfg.add_roughness:
+        safety_buffer = 1.5 * shape_cfg.rough_amp
+    
     t1 = -sim_cfg.NT_ini * sim_cfg.dt
     Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
-    D_ini = 1.0 - (Time_ini - (Time_ini**2) / (2.0 * t1))
+    D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
     V_ini = -1.0 + Time_ini / t1
     
     state = create_initial_state(grid_cfg, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
