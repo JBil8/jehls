@@ -74,7 +74,7 @@ def apply_roughness(base_shape, X, Y, cfg: ShapeConfig):
         return base_shape
         
     # 2D sinusoidal cross-hatch pattern
-    roughness = cfg.rough_amp * jnp.sin(2.0 * jnp.pi * cfg.rough_freq * X) * \
+    roughness = cfg.roughness_amp * jnp.sin(2.0 * jnp.pi * cfg.rough_freq * X) * \
                                 jnp.sin(2.0 * jnp.pi * cfg.rough_freq * Y)
     return base_shape + roughness
 
@@ -94,7 +94,7 @@ def main():
     # Altitude Buffer: Shift the starting height if roughness is active
     safety_buffer = 0.0
     if shape_cfg.add_roughness:
-        safety_buffer = 1.5 * shape_cfg.rough_amp
+        safety_buffer = 1.5 * shape_cfg.roughness_amp
     
     t1 = -sim_cfg.NT_ini * sim_cfg.dt
     Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
