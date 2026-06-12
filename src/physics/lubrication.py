@@ -2,6 +2,23 @@ import jax.numpy as jnp
 from jax import jit
 
 @jit
+def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
+    """
+    Computes (beta / 2) * dh/dx using finite differences along the X-axis (axis=0).
+    """
+    dh_dx = jnp.zeros_like(h)
+    
+    # Interior: 2nd-order central difference
+    dh_dx = dh_dx.at[1:-1, :].set((h[2:, :] - h[:-2, :]) / (2.0 * dx))
+    
+    # Boundaries: 1st-order forward/backward difference
+    dh_dx = dh_dx.at[0, :].set((h[1, :] - h[0, :]) / dx)
+    dh_dx = dh_dx.at[-1, :].set((h[-1, :] - h[-2, :]) / dx)
+    
+    return (beta / 2.0) * dh_dx
+
+
+@jit
 def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarray:
     """
     Computes div(h^3 grad(p)) using a cell-centered conservative finite volume scheme.

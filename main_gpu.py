@@ -22,8 +22,9 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
         # BICGSTAB solver with explicitly restricted Krylov subspace restarts
         p_new, info = solve_pressure(
             p_guess=state.p, w_old=state.w, h_old=state.h, 
-            V_new=state.V, K_fft=K_fft, dt=phys.dt, dx=grid.dx, 
+            V_new=state.V, beta=phys.beta_sliding, K_fft=K_fft, dt=phys.dt, dx=grid.dx, 
             stokes=phys.stokes, E_star=phys.E_star,
+            enable_sliding=phys.enable_sliding,
             tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
         )
         
@@ -101,14 +102,22 @@ def main():
     D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
     V_ini = -1.0 + Time_ini / t1
     
+    # sliding ramp if enabled
+    if phys_cfg.enable_sliding:
+        beta_target = phys_cfg.beta_sliding
+        Beta_ini = beta_target * (1.0 - Time_ini / t1)
+    else:
+        Beta_ini = jnp.zeros_like(Time_ini)
+
     state = create_initial_state(grid_cfg, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
     recorder = StateRecorder(record_interval=sim_cfg.chunk_size, grid=grid_cfg)
     
     print("Executing initialization phase...")
     for i in range(sim_cfg.NT_ini):
         p_new, _ = solve_pressure(
-            state.p, state.w, state.h, V_ini[i+1], K_fft, 
+            state.p, state.w, state.h, V_ini[i+1], Beta_ini[i+1], K_fft, 
             sim_cfg.dt, grid_cfg.dx, phys_cfg.stokes, phys_cfg.E_star, 
+            phys_cfg.enable_sliding,
             tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
         )
         w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
@@ -118,7 +127,6 @@ def main():
             p=p_new, w=w_new, h=h_new, D=D_ini[i+1], V=V_ini[i+1], 
             t=state.t + sim_cfg.dt, step=state.step + 1
         )
-
     print("Compiling GPU chunk loop...")
     chunk_step_fn = jax.jit(make_chunk_step(rigid_shape, K_fft, phys_cfg, grid_cfg, sim_cfg.chunk_size))
     

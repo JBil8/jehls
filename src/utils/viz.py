@@ -107,7 +107,7 @@ def plot_simulation_results(h5_file: str):
     extent = [x[0], x[-1], x[0], x[-1]]
     
     # Pressure Heatmap
-    im1 = axs3[0].imshow(p_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma')
+    im1 = axs3[0].imshow(p_snapshots[idx_rev].T, extent=extent, origin='lower', cmap='plasma')
     axs3[0].set_title(f"Fluid Pressure ($p$) at t = {t[idx_rev]:.3f}")
     axs3[0].set_xlabel("x")
     axs3[0].set_ylabel("y")
@@ -115,7 +115,7 @@ def plot_simulation_results(h5_file: str):
     
     
     # Film Thickness Heatmap
-    im2 = axs3[1].imshow(h_snapshots[idx_rev], extent=extent, origin='lower', cmap='plasma', 
+    im2 = axs3[1].imshow(h_snapshots[idx_rev].T, extent=extent, origin='lower', cmap='plasma', 
                          norm=mpcolors.LogNorm(vmin=np.nanmin(h_snapshots[idx_rev]), vmax=np.nanmax(h_snapshots[idx_rev])))
     print(f"h_snapshots smallest value at rebound: {np.nanmin(h_snapshots[idx_rev]):.2e}")
     axs3[1].set_title(f"Film Thickness ($h$) at t = {t[idx_rev]:.3f}")

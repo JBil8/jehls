@@ -7,6 +7,10 @@ class PhysicsConfig:
     stokes: float
     E_star: float = 1.0 
 
+    # sliding parameters
+    enable_sliding: bool = False
+    beta_sliding: float = 50.0  # dimensionless sliding parameter V_x / V_z
+
 class ShapeType(Enum):
     AXISYMMETRIC = "axisymmetric"
     ELLIPSOID = "ellipsoid"
@@ -20,7 +24,7 @@ class ShapeConfig:
     aspect_ratio: float = 1.0
     n_lobs: int = 3
     A_lobs: float = 0.1
-
+    
     # roughneees
     add_roughness: bool = False
     roughness_amp: float = 0.01
@@ -44,10 +48,12 @@ class SimulationConfig:
     tolerance: float = 1e-6
 
 # --- Define the global parameters here ---
-grid_cfg = GridConfig(N=512, L=3.0)
-phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
+grid_cfg = GridConfig(N=128, L=3.0)
+phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0, enable_sliding=False, beta_sliding=0.0)
 # shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=1.5)
 # shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.LOBE, n_lobs=3, A_lobs=0.15)
-shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.AXISYMMETRIC, add_roughness=True, roughness_amp=0.02, rough_freq=5.0)
-sim_cfg = SimulationConfig(dt=5e-4, NT_ini=200, NT_total=10000,
-                           chunk_size=100, max_iter=1000, tolerance=1e-6)
+# shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.AXISYMMETRIC, add_roughness=True, roughness_amp=0.02, rough_freq=5.0)
+shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.AXISYMMETRIC)
+
+sim_cfg = SimulationConfig(dt=1e-3, NT_ini=100, NT_total=5000,
+                           chunk_size=10, max_iter=50, tolerance=1e-6)

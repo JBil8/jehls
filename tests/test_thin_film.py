@@ -5,7 +5,7 @@ os.environ["JAX_ENABLE_X64"] = "True"
 import pytest
 import jax
 import jax.numpy as jnp
-from src.physics.lubrication import reynolds_divergence
+from src.physics.lubrication import reynolds_divergence, compute_couette_term
 
 # Ensure config is locked to 64-bit
 jax.config.update("jax_enable_x64", True)
@@ -75,6 +75,30 @@ def test_squeeze_film_analytical(N):
     
     tolerance = 5e-2
     assert error < tolerance, f"Squeeze film test N={N} failed. Max error {error:.2e}"
+
+def test_couette_term_linear_wedge():
+    # Setup Grid
+    N = 100
+    L = 2.0
+    dx = L / N
+    x = jnp.linspace(-L/2, L/2, N, endpoint=False) + dx/2
+    X, Y = jnp.meshgrid(x, x, indexing='ij')
+    
+    # Create linear wedge: h(x,y) = 3.0 * X + 1.0
+    slope = 3.0
+    h = slope * X + 1.0
+    beta = 2.0
+    
+    # Execute Couette computation
+    couette = compute_couette_term(h, dx, beta)
+    
+    # Analytical Expectation: (beta / 2) * dh/dx = (2.0 / 2.0) * 3.0 = 3.0
+    expected_value = (beta / 2.0) * slope
+    
+    # Assert interior nodes match perfectly
+    # (Excluding boundaries where 1st-order diff is used, though for linear it is also exact)
+    assert jnp.allclose(couette[1:-1, 1:-1], expected_value, rtol=1e-6), \
+        f"Couette term test failed. Expected {expected_value}, got {couette[1:-1, 1:-1]}"   
 
 if __name__ == "__main__":
     pytest.main(["-v", __file__])

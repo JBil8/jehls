@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.sparse.linalg import bicgstab
 from src.physics.residuals import apply_linear_operator, build_rhs
+from functools import partial
 
 @jax.jit
 def compute_jacobi_preconditioner(h_old: jnp.ndarray, dt: float, dx: float, stokes: float, E_star: float) -> jnp.ndarray:
@@ -17,12 +18,13 @@ def compute_jacobi_preconditioner(h_old: jnp.ndarray, dt: float, dx: float, stok
 
     return K_00 + reynolds_diag
 
-@jax.jit
+@partial(jax.jit, static_argnames=['maxiter', 'enable_sliding'])
 def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray, 
-                   V_new: float, K_fft: jnp.ndarray, dt: float, dx: float, 
-                   stokes: float, E_star: float, tol: float = 1e-6, maxiter: int = 500):
+                   V_new: float, beta: float, K_fft: jnp.ndarray, dt: float, dx: float, 
+                   stokes: float, E_star: float, enable_sliding: bool, 
+                   tol: float = 1e-6, maxiter: int = 500):
     
-    b = build_rhs(w_old, V_new, dt)
+    b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
     
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)

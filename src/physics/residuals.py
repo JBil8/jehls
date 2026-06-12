@@ -1,7 +1,8 @@
 import jax.numpy as jnp
 from jax import jit
+from functools import partial
 from src.physics.elasticity import compute_deformation
-from src.physics.lubrication import reynolds_divergence
+from src.physics.lubrication import reynolds_divergence, compute_couette_term
 
 @jit
 def apply_linear_operator(p: jnp.ndarray, h_old: jnp.ndarray, K_fft: jnp.ndarray, 
@@ -19,10 +20,20 @@ def apply_linear_operator(p: jnp.ndarray, h_old: jnp.ndarray, K_fft: jnp.ndarray
     # Assemble the linear operator
     return w_p - dt * stokes * div_p
 
-@jit
-def build_rhs(w_old: jnp.ndarray, V_new: float, dt: float) -> jnp.ndarray:
+@partial(jit, static_argnames=['enable_sliding'])
+def build_rhs(w_old: jnp.ndarray, V_new: float, dt: float,
+              h_old: jnp.ndarray = None, dx: float = 1.0, 
+              beta: float = 0.0, enable_sliding: bool = False) -> jnp.ndarray:
     """
     Builds the known right-hand side vector for the semi-implicit GMRES solve.
-    b = -w_old - V_new * dt
+    Includes the explicit Couette flow term if sliding is enabled.
     """
-    return w_old - V_new * dt
+    # Base normal squeeze kinematics
+    rhs = w_old - V_new * dt
+    
+    # Explicit Couette term: subtract (dt * (beta/2) * dh/dx)
+    if enable_sliding:
+        couette = compute_couette_term(h_old, dx, beta)
+        rhs -= dt * couette
+        
+    return rhs
