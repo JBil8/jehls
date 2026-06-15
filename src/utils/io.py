@@ -23,6 +23,11 @@ class StateRecorder:
         self.history_hc: List[float] = []
         self.minimum_h: List[float] = []
 
+        # Tribology mode metrics
+        self.history_Fx: List[float] = []
+        self.history_Fy: List[float] = []
+
+
     def record(self, state: SimulationState):
         """
         Pulls data from the GPU asynchronously and computes macroscopic scalars on the host.
@@ -37,6 +42,10 @@ class StateRecorder:
             self.history_V.append(float(state.V))
             self.history_t.append(float(state.t))
             
+            # Record tangential force components directly from state scalars
+            self.history_Fx.append(float(state.Fx))
+            self.history_Fy.append(float(state.Fy))
+
             # 2D Integral for total force
             force = float(np.sum(p_host) * self.dx**2)
             self.history_F.append(force)
@@ -73,6 +82,10 @@ class StateRecorder:
             f.create_dataset("h_central", data=np.array(self.history_hc))
             f.create_dataset("h_minimum", data=np.array(self.minimum_h))
             
+            # --- Write Tangential Forces ---
+            f.create_dataset("Fx", data=np.array(self.history_Fx))
+            f.create_dataset("Fy", data=np.array(self.history_Fy))
+
             # 3D Spatiotemporal Data (t, x, y)
             f.create_dataset("p_snapshots", data=P_arr, compression="gzip", compression_opts=4)
             f.create_dataset("h_snapshots", data=H_arr, compression="gzip", compression_opts=4)
