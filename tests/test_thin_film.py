@@ -5,7 +5,7 @@ os.environ["JAX_ENABLE_X64"] = "True"
 import pytest
 import jax
 import jax.numpy as jnp
-from src.physics.lubrication import reynolds_divergence, compute_couette_term
+from src.physics.lubrication import reynolds_divergence, compute_couette_term, compute_tangential_forces
 
 # Ensure config is locked to 64-bit
 jax.config.update("jax_enable_x64", True)
@@ -99,6 +99,45 @@ def test_couette_term_linear_wedge():
     # (Excluding boundaries where 1st-order diff is used, though for linear it is also exact)
     assert jnp.allclose(couette[1:-1, 1:-1], expected_value, rtol=1e-6), \
         f"Couette term test failed. Expected {expected_value}, got {couette[1:-1, 1:-1]}"   
+
+def test_tangential_force_computation():
+    
+    N = 8192
+    dx = 0.1
+    L_y = N * dx
+    
+    # 1D arrays broadcasted to 2D
+    x = jnp.arange(N) * dx
+    X, _ = jnp.meshgrid(x, x, indexing='ij')
+    
+    # Manufactured fields
+    h_field = 2.0 + X
+    p_field = X**2
+    beta = 1.5
+    
+    # Calculate JAX output
+    F_x_computed, F_y_computed = compute_tangential_forces(p_field, h_field, dx, beta)
+    
+    # --- Analytical Verification ---
+    x_max = N * dx
+    
+    # Shape Drag: Integral of (x^2 * 1.0) dx
+    form_expected = ((x_max**3) / 3.0) * L_y
+    
+    # Couette Shear: Integral of (beta / (2 + x)) dx
+    # int beta/(2+x) dx = beta * ln(2+x)
+    couette_expected = (beta * (jnp.log(2.0 + x_max) - jnp.log(2.0))) * L_y
+    
+    # Poiseuille Shear: Integral of 0.5 * (2 + x) * (2x) dx = Integral (2x + x^2) dx
+    # int (2x + x^2) dx = x^2 + x^3 / 3
+    poiseuille_expected = ((x_max**2) + (x_max**3) / 3.0) * L_y
+    
+    F_x_expected = form_expected + couette_expected + poiseuille_expected
+    
+    # Tolerance must accommodate numerical integration error (Riemann sum vs analytical integral)
+    tolerance = 1e-3
+    assert jnp.isclose(F_x_computed, F_x_expected, rtol=tolerance), \
+        f"Tangential force test failed. Expected {F_x_expected:.4f}, got {F_x_computed:.4f}"
 
 if __name__ == "__main__":
     pytest.main(["-v", __file__])

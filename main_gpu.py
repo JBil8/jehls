@@ -8,6 +8,7 @@ from config import grid_cfg, phys_cfg, shape_cfg, sim_cfg, ShapeType, ShapeConfi
 from src.state import SimulationState, create_initial_state
 from src.physics.elasticity import precompute_elastic_kernels, compute_deformation
 from src.solvers.linear import solve_pressure
+from src.physics.lubrication import compute_tangential_forces
 from src.utils.io import StateRecorder
 
 jax.config.update("jax_enable_x64", True)
@@ -15,31 +16,65 @@ jax.config.update("jax_enable_x64", True)
 # ----------------- CHUNKED LAX SCAN OPERATORS -----------------
 
 def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
-    """Generates a closed physics step compatible with jax.lax.scan."""
+    # Map dimensionless numbers based on the mode
+    if phys.prescribe_load:
+        effective_stokes = 1.0 / phys.lambda_lub
+        effective_beta = 2.0
+    else:
+        effective_stokes = phys.stokes
+        effective_beta = phys.beta_sliding
+
     def chunk_inner_step(carry, _):
         state = carry
         
-        # BICGSTAB solver with explicitly restricted Krylov subspace restarts
-        p_new, info = solve_pressure(
-            p_guess=state.p, w_old=state.w, h_old=state.h, 
-            V_new=state.V, beta=phys.beta_sliding, K_fft=K_fft, dt=phys.dt, dx=grid.dx, 
-            stokes=phys.stokes, E_star=phys.E_star,
+        p_new, V_sol, info = solve_pressure(
+            p_guess=state.p, 
+            w_old=state.w, 
+            h_old=state.h, 
+            V_guess=state.V, 
+            beta=effective_beta, 
+            K_fft=K_fft, 
+            dt=phys.dt, 
+            dx=grid.dx, 
+            stokes=effective_stokes, 
+            E_star=phys.E_star,
             enable_sliding=phys.enable_sliding,
-            tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
+            prescribe_load=phys.prescribe_load, 
+            target_load=phys.target_load,
+            tol=sim_cfg.tolerance, 
+            maxiter=sim_cfg.max_iter
         )
         
         w_new = compute_deformation(p_new, K_fft, phys.E_star)
-        Force = jnp.sum(p_new) * grid.dx**2
-        V_new = state.V + Force * phys.dt
+        
+        if phys.prescribe_load:
+            # Quasi-static mode
+            V_new = V_sol
+            fx_val, fy_val = compute_tangential_forces(
+                p_new, state.h, grid.dx, 
+                beta_x=effective_beta, beta_y=0.0 
+            )
+            history = (p_new, state.h, state.D, V_new, fx_val, fy_val, state.t + phys.dt)
+            
+        else:
+            # Dynamic impact mode
+            Force = jnp.sum(p_new) * grid.dx**2
+            net_force = Force - phys.target_load 
+            V_new = state.V + net_force * phys.dt
+            history = (p_new, state.h, state.D, V_new, state.t + phys.dt)
+            fx_val = 0.0
+            fy_val = 0.0
+            
         D_new = state.D + V_new * phys.dt
         h_new = D_new + rigid_shape + w_new
         
         state_next = state.replace(
             p=p_new, w=w_new, h=h_new, D=D_new, V=V_new, 
-            t=state.t + phys.dt, step=state.step + 1
+            t=state.t + phys.dt, step=state.step + 1,
+            Fx=fx_val, Fy=fy_val
         )
         
-        return state_next, (p_new, h_new, D_new, V_new, state.t + phys.dt)
+        return state_next, history
     
     def scan_fn(state):
         """
@@ -99,34 +134,67 @@ def main():
     
     t1 = -sim_cfg.NT_ini * sim_cfg.dt
     Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
-    D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
-    V_ini = -1.0 + Time_ini / t1
     
-    # sliding ramp if enabled
-    if phys_cfg.enable_sliding:
-        beta_target = phys_cfg.beta_sliding
-        Beta_ini = beta_target * (1.0 - Time_ini / t1)
+    if phys_cfg.prescribe_load:
+        # ==========================================
+        # TRIBOLOGY MODE INITIALIZATION
+        # ==========================================
+        # Map dimensionless numbers
+        effective_stokes = 1.0 / phys_cfg.lambda_lub # Adjust this mapping to match your exact scaling factors
+        effective_beta = 2.0 
+        
+        # 2. Start very close to the surface to engage hydrodynamic resistance
+        D_start = 0.1 + safety_buffer 
+        D_ini = jnp.full_like(Time_ini, D_start)
+        
+        # 3. Ramp load and sliding simultaneously
+        Load_ini = jnp.linspace(0.0, phys_cfg.target_load, sim_cfg.NT_ini + 1, dtype=jnp.float64)
+        Beta_ini = effective_beta * (1.0 - Time_ini / t1)
+        V_ini = jnp.zeros_like(Time_ini)
+        
     else:
-        Beta_ini = jnp.zeros_like(Time_ini)
+        # ==========================================
+        # IMPACT MODE INITIALIZATION
+        # ==========================================
+        effective_stokes = phys_cfg.stokes
+        
+        if phys_cfg.enable_sliding:
+            Beta_ini = phys_cfg.beta_sliding * (1.0 - Time_ini / t1)
+        else:
+            Beta_ini = jnp.zeros_like(Time_ini)
+            
+        Load_ini = jnp.zeros_like(Time_ini)
+        D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
+        V_ini = -1.0 + Time_ini / t1
 
     state = create_initial_state(grid_cfg, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
     recorder = StateRecorder(record_interval=sim_cfg.chunk_size, grid=grid_cfg)
-    
+
     print("Executing initialization phase...")
     for i in range(sim_cfg.NT_ini):
-        p_new, _ = solve_pressure(
-            state.p, state.w, state.h, V_ini[i+1], Beta_ini[i+1], K_fft, 
-            sim_cfg.dt, grid_cfg.dx, phys_cfg.stokes, phys_cfg.E_star, 
-            phys_cfg.enable_sliding,
+        p_new, V_sol, _ = solve_pressure(
+            state.p, state.w, state.h, state.V, Beta_ini[i+1], K_fft, 
+            sim_cfg.dt, grid_cfg.dx, effective_stokes, phys_cfg.E_star, 
+            phys_cfg.enable_sliding, phys_cfg.prescribe_load, Load_ini[i+1],
             tol=sim_cfg.tolerance, maxiter=sim_cfg.max_iter
         )
+        
         w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
-        h_new = D_ini[i+1] + rigid_shape + w_new 
+        
+        if phys_cfg.prescribe_load:
+            current_V = V_sol
+            current_D = state.D + current_V * sim_cfg.dt
+        else:
+            current_V = V_ini[i+1]
+            current_D = D_ini[i+1]
+            
+        h_new = current_D + rigid_shape + w_new 
         
         state = state.replace(
-            p=p_new, w=w_new, h=h_new, D=D_ini[i+1], V=V_ini[i+1], 
+            p=p_new, w=w_new, h=h_new, D=current_D, V=current_V, 
             t=state.t + sim_cfg.dt, step=state.step + 1
         )
+    
     print("Compiling GPU chunk loop...")
     chunk_step_fn = jax.jit(make_chunk_step(rigid_shape, K_fft, phys_cfg, grid_cfg, sim_cfg.chunk_size))
     
@@ -137,16 +205,28 @@ def main():
     print(f"Simulating {sim_cfg.NT_total} coupled steps on GPU across {num_chunks} chunks...")
     
     for _ in tqdm(range(num_chunks)):
-        state, (p_history, h_history, D_history, V_history, t_history) = chunk_step_fn(state)
+        state, history = chunk_step_fn(state)
+        
+        # Branch unpacking based on exact tuple structure returned by the factory
+        if phys_cfg.prescribe_load:
+            p_history, h_history, D_history, V_history, Fx_history, Fy_history, t_history = history
+            fx_last = float(Fx_history[-1])
+            fy_last = float(Fy_history[-1])
+        else:
+            p_history, h_history, D_history, V_history, t_history = history
+            fx_last = 0.0
+            fy_last = 0.0
         
         last_state = SimulationState(
             p=p_history[-1], h=h_history[-1], w=state.w,
             D=float(D_history[-1]), V=float(V_history[-1]),
-            t=float(t_history[-1]), step=int(state.step)
+            t=float(t_history[-1]), step=int(state.step),
+            Fx=fx_last, Fy=fy_last
         )
         recorder.record(last_state)
         
-        if float(state.D) > 1.0:
+        # Rebound detection only makes sense for free impact scenarios
+        if not phys_cfg.prescribe_load and float(state.D) > 1.0:
             print(f"\nRebound detected early at t={state.t:.3f}")
             break
 

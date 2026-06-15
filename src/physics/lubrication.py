@@ -4,7 +4,7 @@ from jax import jit
 @jit
 def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
     """
-    Computes (beta / 2) * dh/dx using finite differences along the X-axis (axis=0).
+    Computes (beta / 2) * dh/dx using finite differences along the X-axis.
     """
     dh_dx = jnp.zeros_like(h)
     
@@ -51,3 +51,46 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
     # Sum of fluxes to compute divergence in the cell
     div = (flux_E - flux_W) / dx + (flux_N - flux_S) / dx
     return div
+
+@jit
+def compute_tangential_forces(p: jnp.ndarray, h: jnp.ndarray, dx: float, beta_x: float = 0.0, beta_y: float = 0.0):
+    """
+    Computes tangential forces (Fx, Fy) using form drag and viscous shear 
+    with strictly energy-conserving finite difference stencils.
+    """
+    # ---------------- X-AXIS GRADIENTS ----------------
+    dh_dx = jnp.zeros_like(h)
+    dh_dx = dh_dx.at[1:-1, :].set((h[2:, :] - h[:-2, :]) / (2.0 * dx))
+    dh_dx = dh_dx.at[0, :].set((h[1, :] - h[0, :]) / dx)
+    dh_dx = dh_dx.at[-1, :].set((h[-1, :] - h[-2, :]) / dx)
+    
+    dp_dx = jnp.zeros_like(p)
+    dp_dx = dp_dx.at[1:-1, :].set((p[2:, :] - p[:-2, :]) / (2.0 * dx))
+    dp_dx = dp_dx.at[0, :].set((p[1, :] - p[0, :]) / dx)
+    dp_dx = dp_dx.at[-1, :].set((p[-1, :] - p[-2, :]) / dx)
+
+    # ---------------- Y-AXIS GRADIENTS ----------------
+    dh_dy = jnp.zeros_like(h)
+    dh_dy = dh_dy.at[:, 1:-1].set((h[:, 2:] - h[:, :-2]) / (2.0 * dx))
+    dh_dy = dh_dy.at[:, 0].set((h[:, 1] - h[:, 0]) / dx)
+    dh_dy = dh_dy.at[:, -1].set((h[:, -1] - h[:, -2]) / dx)
+    
+    dp_dy = jnp.zeros_like(p)
+    dp_dy = dp_dy.at[:, 1:-1].set((p[:, 2:] - p[:, :-2]) / (2.0 * dx))
+    dp_dy = dp_dy.at[:, 0].set((p[:, 1] - p[:, 0]) / dx)
+    dp_dy = dp_dy.at[:, -1].set((p[:, -1] - p[:, -2]) / dx)
+    
+    dA = dx * dx
+    
+    # 1. Form Drag (Pressure projected onto topography gradients)
+    Fx_form = jnp.sum(p * dh_dx) * dA
+    Fy_form = jnp.sum(p * dh_dy) * dA
+    
+    # 2. Viscous Shear (Couette + Poiseuille)
+    tau_x = (beta_x / h) + 0.5 * h * dp_dx
+    tau_y = (beta_y / h) + 0.5 * h * dp_dy
+    
+    Fx_visc = jnp.sum(tau_x) * dA
+    Fy_visc = jnp.sum(tau_y) * dA
+    
+    return Fx_form + Fx_visc, Fy_form + Fy_visc

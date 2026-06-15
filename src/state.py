@@ -11,6 +11,8 @@ class SimulationState:
     V: float
     t: float
     step: int
+    Fx: float = 0.0 # tangential force for tribology mode
+    Fy: float = 0.0 
 
 def create_initial_state(grid: GridConfig, D_init: float, V_init: float,
                          t_init: float = 0.0) -> SimulationState:

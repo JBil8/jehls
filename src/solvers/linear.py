@@ -18,25 +18,52 @@ def compute_jacobi_preconditioner(h_old: jnp.ndarray, dt: float, dx: float, stok
 
     return K_00 + reynolds_diag
 
-@partial(jax.jit, static_argnames=['maxiter', 'enable_sliding'])
+@partial(jax.jit, static_argnames=['maxiter', 'enable_sliding', 'prescribe_load'])
 def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray, 
-                   V_new: float, beta: float, K_fft: jnp.ndarray, dt: float, dx: float, 
-                   stokes: float, E_star: float, enable_sliding: bool, 
+                   V_guess: float, beta: float, K_fft: jnp.ndarray, dt: float, dx: float, 
+                   stokes: float, E_star: float, 
+                   enable_sliding: bool, prescribe_load: bool, target_load: float = 1.0,
                    tol: float = 1e-6, maxiter: int = 500):
     
-    b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
-    
+    D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
+
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
         
-    D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
-
     def M_op(x):
         return x / D
-    
-    p_new, info = bicgstab(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+
+    if prescribe_load:
+        # =================================================================
+        # TRIBOLOGY MODE: Linear Superposition 
+        # =================================================================
+        # 1. Base pressure (Static gap, V = 0)
+        b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
+        p0, info0 = bicgstab(A_op, b0, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+        
+        # 2. Velocity-influence pressure (Response to RHS = -dt)
+        bV = -dt * jnp.ones_like(h_old)
+        pV, infoV = bicgstab(A_op, bV, x0=jnp.zeros_like(p_guess), tol=tol, maxiter=maxiter, M=M_op)
+        
+        # 3. Integrate to find load capacities
+        load0 = jnp.sum(p0) * (dx * dx)
+        loadV = jnp.sum(pV) * (dx * dx)
+        
+        # 4. Superpose to hit the target load exactly
+        V_new = (target_load - load0) / loadV
+        p_new = p0 + V_new * pV
+        
+        info = None
+        
+    else:
+        # =================================================================
+        # IMPACT MODE: Standard Kinematic Solve
+        # =================================================================
+        b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
+        p_new, info = bicgstab(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+        V_new = V_guess
 
     # cavitation prevention: enforce non-negativity of pressure field 
     # p_new = jnp.maximum(p_new, 0.0)
     
-    return p_new, info
+    return p_new, V_new, info
