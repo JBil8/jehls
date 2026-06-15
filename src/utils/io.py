@@ -27,6 +27,8 @@ class StateRecorder:
         self.history_Fx: List[float] = []
         self.history_Fy: List[float] = []
 
+        # Residual tracking for convergence monitoring
+        self.history_residual: List[float] = []
 
     def record(self, state: SimulationState):
         """
@@ -59,6 +61,9 @@ class StateRecorder:
             hc = float(np.mean(h_host[mid-1:mid+1, mid-1:mid+1]))
             self.history_hc.append(hc)
 
+            # Residual
+            self.history_residual.append(float(state.residual))
+
     def export_hdf5(self, filename: str, grid: GridConfig):
         """
         Writes the buffered contiguous data to disk sequentially.
@@ -85,6 +90,9 @@ class StateRecorder:
             # --- Write Tangential Forces ---
             f.create_dataset("Fx", data=np.array(self.history_Fx))
             f.create_dataset("Fy", data=np.array(self.history_Fy))
+
+            # --- Write Residuals ---
+            f.create_dataset("residual", data=np.array(self.history_residual))
 
             # 3D Spatiotemporal Data (t, x, y)
             f.create_dataset("p_snapshots", data=P_arr, compression="gzip", compression_opts=4)

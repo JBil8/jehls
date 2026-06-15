@@ -27,7 +27,7 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
     def chunk_inner_step(carry, _):
         state = carry
         
-        p_new, V_sol, info = solve_pressure(
+        p_new, V_sol, final_residual = solve_pressure(
             p_guess=state.p, 
             w_old=state.w, 
             h_old=state.h, 
@@ -54,17 +54,19 @@ def make_chunk_step(rigid_shape, K_fft, phys, grid, chunk_size):
                 p_new, state.h, grid.dx, 
                 beta_x=effective_beta, beta_y=0.0 
             )
-            history = (p_new, state.h, state.D, V_new, fx_val, fy_val, state.t + phys.dt)
+            history = (p_new, state.h, state.D, V_new, fx_val,
+                      fy_val, final_residual, state.t + phys.dt)
             
         else:
             # Dynamic impact mode
             Force = jnp.sum(p_new) * grid.dx**2
             net_force = Force - phys.target_load 
             V_new = state.V + net_force * phys.dt
-            history = (p_new, state.h, state.D, V_new, state.t + phys.dt)
-            fx_val = 0.0
-            fy_val = 0.0
-            
+            history = (p_new, state.h, state.D, V_new,
+                        final_residual, state.t + phys.dt)
+            fx_val = jnp.array(0.0, dtype=jnp.float64)
+            fy_val = jnp.array(0.0, dtype=jnp.float64)
+
         D_new = state.D + V_new * phys.dt
         h_new = D_new + rigid_shape + w_new
         
@@ -140,17 +142,30 @@ def main():
         # TRIBOLOGY MODE INITIALIZATION
         # ==========================================
         # Map dimensionless numbers
-        effective_stokes = 1.0 / phys_cfg.lambda_lub # Adjust this mapping to match your exact scaling factors
+        effective_stokes = 1.0 / phys_cfg.lambda_lub 
         effective_beta = 2.0 
         
-        # 2. Start very close to the surface to engage hydrodynamic resistance
         D_start = 0.1 + safety_buffer 
         D_ini = jnp.full_like(Time_ini, D_start)
-        
-        # 3. Ramp load and sliding simultaneously
-        Load_ini = jnp.linspace(0.0, phys_cfg.target_load, sim_cfg.NT_ini + 1, dtype=jnp.float64)
-        Beta_ini = effective_beta * (1.0 - Time_ini / t1)
         V_ini = jnp.zeros_like(Time_ini)
+        
+        # Divide the total initialization time into two phases
+        NT_load = sim_cfg.NT_ini // 2
+        NT_slide = sim_cfg.NT_ini - NT_load
+        
+        # Phase 1: Ramp Load (Squeeze only, no sliding)
+        # We use endpoint=False so it perfectly connects to the steady phase
+        load_ramp = jnp.linspace(0.0, phys_cfg.target_load, NT_load, endpoint=False)
+        beta_zero = jnp.zeros(NT_load)
+        
+        # Phase 2: Steady Load, Ramp Velocity (Forming the EHL wedge)
+        # Note: +1 is required to match the Time_ini array dimension (NT_ini + 1)
+        load_steady = jnp.full(NT_slide + 1, phys_cfg.target_load)
+        beta_ramp = jnp.linspace(0.0, effective_beta, NT_slide + 1)
+        
+        # Stitch arrays together for the integration loop
+        Load_ini = jnp.concatenate([load_ramp, load_steady])
+        Beta_ini = jnp.concatenate([beta_zero, beta_ramp])
         
     else:
         # ==========================================
@@ -209,19 +224,21 @@ def main():
         
         # Branch unpacking based on exact tuple structure returned by the factory
         if phys_cfg.prescribe_load:
-            p_history, h_history, D_history, V_history, Fx_history, Fy_history, t_history = history
+            p_history, h_history, D_history, V_history, Fx_history, Fy_history, res_history, t_history = history
             fx_last = float(Fx_history[-1])
             fy_last = float(Fy_history[-1])
+            res_last = float(res_history[-1])
         else:
-            p_history, h_history, D_history, V_history, t_history = history
+            p_history, h_history, D_history, V_history, res_history, t_history = history
             fx_last = 0.0
             fy_last = 0.0
-        
+            res_last = float(res_history[-1])
+
         last_state = SimulationState(
             p=p_history[-1], h=h_history[-1], w=state.w,
             D=float(D_history[-1]), V=float(V_history[-1]),
             t=float(t_history[-1]), step=int(state.step),
-            Fx=fx_last, Fy=fy_last
+            Fx=fx_last, Fy=fy_last, residual=res_last
         )
         recorder.record(last_state)
         

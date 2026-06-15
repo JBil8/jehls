@@ -53,11 +53,11 @@ class SimulationConfig:
 
 # --- Define the global parameters here ---
 grid_cfg = GridConfig(N=128, L=3.0)
-phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0, prescribe_load=True, target_load=1.0, lambda_lub=0.1)
+phys_cfg = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)#, prescribe_load=True, target_load=1.0, lambda_lub=0.1)
 # shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.ELLIPSOID, aspect_ratio=1.5)
 # shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.LOBE, n_lobs=3, A_lobs=0.15)
 # shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.AXISYMMETRIC, add_roughness=True, roughness_amp=0.02, rough_freq=5.0)
 shape_cfg = ShapeConfig(c=0.5, n=2.0, type=ShapeType.AXISYMMETRIC)
 
 sim_cfg = SimulationConfig(dt=1e-3, NT_ini=100, NT_total=1000,
-                           chunk_size=10, max_iter=50, tolerance=1e-6)
+                           chunk_size=10, max_iter=500, tolerance=1e-6)

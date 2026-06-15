@@ -33,37 +33,45 @@ def solve_pressure(p_guess: jnp.ndarray, w_old: jnp.ndarray, h_old: jnp.ndarray,
     def M_op(x):
         return x / D
 
+    solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+
     if prescribe_load:
         # =================================================================
         # TRIBOLOGY MODE: Linear Superposition 
         # =================================================================
-        # 1. Base pressure (Static gap, V = 0)
+        # Base pressure (Static gap, V = 0)
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
-        p0, info0 = bicgstab(A_op, b0, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+        # JAX sparse solvers don't currently support return_info=True directly in the public API 
+        # for all backends in exactly the same way SciPy does. We must compute it manually.
+        p0, info0 = bicgstab(A_op, b0, **solver_kwargs)
         
-        # 2. Velocity-influence pressure (Response to RHS = -dt)
         bV = -dt * jnp.ones_like(h_old)
         pV, infoV = bicgstab(A_op, bV, x0=jnp.zeros_like(p_guess), tol=tol, maxiter=maxiter, M=M_op)
         
-        # 3. Integrate to find load capacities
         load0 = jnp.sum(p0) * (dx * dx)
         loadV = jnp.sum(pV) * (dx * dx)
         
-        # 4. Superpose to hit the target load exactly
         V_new = (target_load - load0) / loadV
         p_new = p0 + V_new * pV
         
-        info = None
+        # Manually compute the final residual norm of the superposed solution
+        # L(p) = b_total
+        b_total = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
+        residual_vec = b_total - A_op(p_new)
+        final_residual = jnp.linalg.norm(residual_vec)
         
     else:
         # =================================================================
         # IMPACT MODE: Standard Kinematic Solve
         # =================================================================
         b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, beta=beta, enable_sliding=enable_sliding)
-        p_new, info = bicgstab(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+        p_new, info = bicgstab(A_op, b, **solver_kwargs)
         V_new = V_guess
+        
+        residual_vec = b - A_op(p_new)
+        final_residual = jnp.linalg.norm(residual_vec)
 
     # cavitation prevention: enforce non-negativity of pressure field 
     # p_new = jnp.maximum(p_new, 0.0)
     
-    return p_new, V_new, info
+    return p_new, V_new, final_residual

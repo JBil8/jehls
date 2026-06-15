@@ -26,6 +26,9 @@ def plot_simulation_results(h5_file: str):
         V = f["V"][:]
         D = f["D"][:]
         t = f["time"][:]
+        residual = f["residual"][:] 
+        Fx = f["Fx"][:]
+        Fy = f["Fy"][:]
         
         # Load 3D Snapshot Arrays (t, N, N)
         p_snapshots = f["p_snapshots"][:]
@@ -34,29 +37,46 @@ def plot_simulation_results(h5_file: str):
     # ---------------------------------------------------------
     # Figure 1: Macroscopic Scalar Histories
     # ---------------------------------------------------------
-    fig, axs = plt.subplots(4, 1, figsize=(8, 12), sharex=True)
+    fig, axs = plt.subplots(4, 2, figsize=(8, 12), sharex=True)
     
-    axs[0].plot(t, Force, 'k-', lw=2)
-    axs[0].set_ylabel("Total Force")
-    axs[0].grid(True)
+    axs[0, 0].plot(t, Force, 'k-', lw=2)
+    axs[0, 0].set_ylabel("Total Force")
+    axs[0, 0].grid(True)
     
-    axs[1].plot(t, hc, 'b-', lw=2)
-    axs[1].set_ylabel("Central $h$ ($h_c$)")
-    axs[1].grid(True)
-    # axs[1].set_ylim(0, 1)  
+    axs[1, 0].plot(t, hc, 'b-', lw=2)
+    axs[1, 0].set_ylabel("Central $h$ ($h_c$)")
+    axs[1, 0].grid(True)
+    # axs[1, 0].set_ylim(0, 1)  
 
-    axs[2].plot(t, h_min, 'g-', lw=2)
-    axs[2].set_ylabel("Minimum $h$ ($h_{min}$)")
-    axs[2].grid(True)
-    # axs[2].set_ylim(0, 1) 
+    axs[2, 0].plot(t, h_min, 'g-', lw=2)
+    axs[2, 0].set_ylabel("Minimum $h$ ($h_{min}$)")
+    axs[2, 0].grid(True)
+    # axs[2, 0].set_ylim(0, 1) 
     
-    axs[3].plot(t, V, 'r-', lw=2)
-    axs[3].axhline(0, color='gray', linestyle='--') # 0-velocity reference line
-    axs[3].set_ylabel("Impactor Velocity ($V$)")
-    axs[3].set_xlabel("Dimensionless Time")
-    axs[3].grid(True)
-    # axs[3].set_ylim(-1.5, 1.5)
-    
+    axs[3, 0].plot(t, V, 'r-', lw=2)
+    axs[3, 0].axhline(0, color='gray', linestyle='--') # 0-velocity reference line
+    axs[3, 0].set_ylabel("Impactor Velocity ($V$)")
+    axs[3, 0].set_xlabel("Dimensionless Time")
+    axs[3, 0].grid(True)
+    # axs[3, 0].set_ylim(-1.5, 1.5)
+
+    axs[0, 1].plot(t, D, 'm-', lw=2)
+    axs[0, 1].set_ylabel("Gap Thickness ($D$)")
+    axs[0, 1].grid(True)
+
+    axs[1, 1].plot(t, Fx, 'c-', lw=2)
+    axs[1, 1].set_ylabel("Tangential Force $F_x$")
+    axs[1, 1].grid(True)
+
+    axs[2, 1].plot(t, Fy, 'y-', lw=2)
+    axs[2, 1].set_ylabel("Tangential Force $F_y$")
+    axs[2, 1].grid(True)
+
+    axs[3, 1].plot(t, residual, 'k-', lw=2)
+    axs[3, 1].set_ylabel("Linear Solver Residual")
+    axs[3, 1].set_xlabel("Dimensionless Time")
+    axs[3, 1].grid(True)
+
     fig.suptitle("Macroscopic Kinematics & Force History")
     plt.tight_layout()
     plt.savefig("figures/macroscopic_histories.png", dpi=300)

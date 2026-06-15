@@ -13,6 +13,7 @@ class SimulationState:
     step: int
     Fx: float = 0.0 # tangential force for tribology mode
     Fy: float = 0.0 
+    residual: float = 0.0 # residual for convergence monitoring
 
 def create_initial_state(grid: GridConfig, D_init: float, V_init: float,
                          t_init: float = 0.0) -> SimulationState:
