@@ -1,7 +1,43 @@
 import jax.numpy as jnp
 import jax
-from config import PatternConfig, PatternType
 import functools
+from config import PatternConfig, PatternType, ShapeConfig, ShapeType
+
+@functools.partial(jax.jit, static_argnums=(2,))
+def generate_base_shape(X: jnp.ndarray, Y: jnp.ndarray, cfg: ShapeConfig) -> jnp.ndarray:
+    """
+    Generates the macroscopic base shape of the slider/indenter.
+    """
+    if cfg.type == ShapeType.AXISYMMETRIC:
+        R = jnp.sqrt(X**2 + Y**2)
+        return cfg.c * (R ** cfg.n)
+        
+    elif cfg.type == ShapeType.ELLIPSOID:
+        R_eff = jnp.sqrt(X**2 + (Y * cfg.aspect_ratio)**2)
+        return cfg.c * (R_eff ** cfg.n)
+    
+    elif cfg.type == ShapeType.LOBE:
+        R = jnp.sqrt(X**2 + Y**2)
+        theta = jnp.arctan2(Y, X)
+        lobe_pattern = 1.0 + cfg.A_lobs * jnp.cos(cfg.n_lobs * theta)
+        return cfg.c * (R ** cfg.n) * lobe_pattern
+
+    else:
+        raise ValueError(f"Unknown shape type: {cfg.type}")
+
+
+@functools.partial(jax.jit, static_argnums=(3,))
+def apply_roughness(base_shape: jnp.ndarray, X: jnp.ndarray, Y: jnp.ndarray, cfg: ShapeConfig) -> jnp.ndarray:
+    """
+    Applies a static high-frequency cross-hatch roughness to the base shape if enabled.
+    """
+    if not cfg.add_roughness:
+        return base_shape
+        
+    roughness = cfg.roughness_amp * jnp.sin(2.0 * jnp.pi * cfg.rough_freq * X) * \
+                                    jnp.sin(2.0 * jnp.pi * cfg.rough_freq * Y)
+    return base_shape + roughness
+
 
 @functools.partial(jax.jit, static_argnums=(5,))
 def compute_dynamic_shape(X: jnp.ndarray, Y: jnp.ndarray, t: float, 

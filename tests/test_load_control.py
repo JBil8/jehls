@@ -1,6 +1,7 @@
 import jax.numpy as jnp
 import pytest
 from src.solvers.linear import solve_pressure
+from config import PhysicsConfig, PhysicsMode
 from numpy import testing as npt
 
 def test_augmented_solver_consistency():
@@ -17,37 +18,49 @@ def test_augmented_solver_consistency():
     w_old = jnp.zeros_like(h_old)
     K_fft = jnp.ones((2 * N, 2 * N)) # Dummy elastic kernel for test isolation
     
-    # Physics parameters
-    dt = 0.1
-    stokes = 100.0
-    E_star = 1.0
-    beta = 0.0
-    
     # =======================================================
     # Phase 1: Kinematic Forward Solve
     # =======================================================
+    # IMPACT mode automatically evaluates prescribe_load = False
+    cfg_kinematic = PhysicsConfig(
+        mode=PhysicsMode.IMPACT,
+        dt=0.1, 
+        stokes=100.0, 
+        E_star=1.0, 
+        beta_sliding=0.0
+    )
+    
     V_fixed = -1.0  # Approaching at constant velocity
     p_guess = jnp.zeros_like(h_old)
     
-    p_kinematic, V_kinematic, info_kin = solve_pressure(
-        p_guess, w_old, h_old, V_fixed, beta, K_fft, dt, dx, 
-        stokes, E_star, enable_sliding=False, prescribe_load=False,
+    p_kinematic, V_kinematic, _ = solve_pressure(
+        p_guess, w_old, h_old, V_fixed, K_fft, cfg_kinematic.dt, dx, 
+        cfg_kinematic.stokes, cfg_kinematic.E_star, cfg_kinematic
     )
     
     # Calculate the exact load this velocity generated
-    target_load = jnp.sum(p_kinematic) * (dx * dx)
+    target_load = float(jnp.sum(p_kinematic) * (dx * dx))
     
     # =======================================================
     # Phase 2: Load-Controlled Inverse Solve
     # =======================================================
+    # TRIBOLOGY mode automatically evaluates prescribe_load = True
+    cfg_load = PhysicsConfig(
+        mode=PhysicsMode.TRIBOLOGY,
+        dt=0.1, 
+        stokes=100.0, 
+        E_star=1.0, 
+        beta_sliding=0.0, 
+        target_load=target_load
+    )
+    
     # Intentionally bad guesses to force the solver to work
     bad_V_guess = 0.0
     bad_p_guess = jnp.zeros_like(h_old)
     
-    p_load_ctrl, V_load_ctrl, info_load = solve_pressure(
-        bad_p_guess, w_old, h_old, bad_V_guess, beta, K_fft, dt, dx, 
-        stokes, E_star, enable_sliding=False, prescribe_load=True, 
-        target_load=target_load
+    p_load_ctrl, V_load_ctrl, _ = solve_pressure(
+        bad_p_guess, w_old, h_old, bad_V_guess, K_fft, cfg_load.dt, dx, 
+        cfg_load.stokes, cfg_load.E_star, cfg_load
     )
     
     # =======================================================
