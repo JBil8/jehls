@@ -1,9 +1,12 @@
-from src.physics.residuals import apply_linear_operator
-from src.physics.elasticity import precompute_elastic_kernels
-import jax.numpy as jnp
-import jax
-import pytest
 import os
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.residuals import apply_linear_operator
+
 os.environ["JAX_ENABLE_X64"] = "True"
 
 
@@ -13,7 +16,7 @@ jax.config.update("jax_enable_x64", True)
 @pytest.mark.parametrize("N", [512, 1024])
 def test_operator_linearity(N):
     """
-    Strictly verifies that the semi-implicit Jacobian operator is perfectly linear 
+    Strictly verifies that the semi-implicit Jacobian operator is perfectly linear
     with respect to the pressure field. Solver will fail if this is false.
     """
     L = 2.0
@@ -23,8 +26,8 @@ def test_operator_linearity(N):
     E_star = 1.0
 
     # Grid
-    x = jnp.linspace(-L/2, L/2, N, endpoint=False) + dx/2
-    X, Y = jnp.meshgrid(x, x, indexing='ij')
+    x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+    X, Y = jnp.meshgrid(x, x, indexing="ij")
 
     # Setup fixed geometric state
     h_old = 1.0 + 0.1 * X**2 + 0.1 * Y**2
@@ -42,8 +45,7 @@ def test_operator_linearity(N):
 
     # Evaluate L(a*p1 + b*p2)
     p_combo = alpha * p1 + beta * p2
-    L_combo = apply_linear_operator(
-        p_combo, h_old, K_fft, dt, dx, stokes, E_star)
+    L_combo = apply_linear_operator(p_combo, h_old, K_fft, dt, dx, stokes, E_star)
 
     # Evaluate a*L(p1) + b*L(p2)
     L_p1 = apply_linear_operator(p1, h_old, K_fft, dt, dx, stokes, E_star)

@@ -1,6 +1,8 @@
 import jax.numpy as jnp
 from flax import struct
+
 from config import GridConfig
+
 
 @struct.dataclass
 class SimulationState:
@@ -11,30 +13,28 @@ class SimulationState:
     V: float
     t: float
     step: int
-    Fx: float = 0.0 # tangential force for tribology mode
-    Fy: float = 0.0 
-    residual: float = 0.0 # residual for convergence monitoring
+    Fx: float = 0.0  # tangential force for tribology mode
+    Fy: float = 0.0
+    residual: float = 0.0  # residual for convergence monitoring
 
-def create_initial_state(grid: GridConfig, rigid_shape: jnp.ndarray, 
-                         D_init: float, V_init: float, t_init: float = 0.0) -> SimulationState:
+
+def create_initial_state(
+    grid: GridConfig,
+    rigid_shape: jnp.ndarray,
+    D_init: float,
+    V_init: float,
+    t_init: float = 0.0,
+) -> SimulationState:
     """
     Initializes the PyTree state. All arrays are explicitly sized and typed.
     The gap thickness incorporates the precomputed macroscopic shape and roughness.
     """
     N = grid.N
-    
+
     p0 = jnp.zeros((N, N), dtype=jnp.float64)
     w0 = jnp.zeros((N, N), dtype=jnp.float64)
-    
+
     # Gap thickness h is the sum of the rigid geometry, current gap D, and deformation
     h0 = D_init + rigid_shape + w0
-    
-    return SimulationState(
-        p=p0,
-        w=w0,
-        h=h0,
-        D=D_init,
-        V=V_init,
-        t=t_init,
-        step=0
-    )
+
+    return SimulationState(p=p0, w=w0, h=h0, D=D_init, V=V_init, t=t_init, step=0)
