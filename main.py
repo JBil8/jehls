@@ -1,183 +1,199 @@
 import os
-
-# Force 64-bit precision for finite volume stability
-os.environ["JAX_ENABLE_X64"] = "True"
-
-import os
 import time
 
 import jax
 import jax.numpy as jnp
 from tqdm import tqdm
 
-from config import GridConfig, PhysicsConfig
+from config import (
+    GridConfig,
+    IntegrationScheme,
+    PatternConfig,
+    PatternType,
+    PhysicsConfig,
+    ShapeConfig,
+    ShapeType,
+    SimulationConfig,
+)
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
+from src.physics.engine import make_chunk_step
+from src.physics.initialization import get_initialization_arrays
+from src.physics.shapes import (
+    apply_roughness,
+    compute_dynamic_shape,
+    generate_base_shape,
+)
 from src.solvers.linear import solve_pressure
 from src.state import SimulationState, create_initial_state
 from src.utils.io import StateRecorder
 
 jax.config.update("jax_enable_x64", True)
 
-os.environ["JAX_PLATFORM_NAME"] = "cpu"
-os.environ["JAX_ENABLE_X64"] = "True"
-
-# ----------------- STEP FUNCTIONS -----------------
-
-
-@jax.jit(static_argnames=("phys", "grid"))
-def step_prescribed(
-    state: SimulationState,
-    D_next: float,
-    V_next: float,
-    rigid_shape: jnp.ndarray,
-    K_fft: jnp.ndarray,
-    phys: PhysicsConfig,
-    grid: GridConfig,
-) -> tuple[SimulationState, int]:
-    """
-    Initialization phase: D(t) and V(t) are prescribed to prevent initial pressure shocks.
-    """
-    p_new, info = solve_pressure(
-        p_guess=state.p,
-        w_old=state.w,
-        h_old=state.h,
-        V_new=V_next,
-        K_fft=K_fft,
-        dt=phys.dt,
-        dx=grid.dx,
-        stokes=phys.stokes,
-        E_star=phys.E_star,
-    )
-
-    w_new = compute_deformation(p_new, K_fft, phys.E_star)
-    h_new = D_next + rigid_shape - w_new
-
-    state_new = state.replace(
-        p=p_new,
-        w=w_new,
-        h=h_new,
-        D=D_next,
-        V=V_next,
-        t=state.t + phys.dt,
-        step=state.step + 1,
-    )
-    return state_new, info
-
-
-@jax.jit(static_argnames=("phys", "grid"))
-def step_dynamic(
-    state: SimulationState,
-    rigid_shape: jnp.ndarray,
-    K_fft: jnp.ndarray,
-    phys: PhysicsConfig,
-    grid: GridConfig,
-) -> tuple[SimulationState, int]:
-    """
-    Main dynamic phase: Velocity and Position updated via integrated fluid forces.
-    """
-    # 1. Solve pressure (semi-implicit: uses previous V as predictor)
-    p_new, info = solve_pressure(
-        p_guess=state.p,
-        w_old=state.w,
-        h_old=state.h,
-        V_new=state.V,
-        K_fft=K_fft,
-        dt=phys.dt,
-        dx=grid.dx,
-        stokes=phys.stokes,
-        E_star=phys.E_star,
-    )
-
-    # 2. Update elastic deformation
-    w_new = compute_deformation(p_new, K_fft, phys.E_star)
-
-    # 3. Compute macroscopic force and update kinematics
-    Force = jnp.sum(p_new) * grid.dx**2
-    V_new = state.V + Force * phys.dt
-    D_new = state.D + V_new * phys.dt
-
-    # 4. Update geometry
-    h_new = D_new + rigid_shape - w_new
-
-    state_new = state.replace(
-        p=p_new,
-        w=w_new,
-        h=h_new,
-        D=D_new,
-        V=V_new,
-        t=state.t + phys.dt,
-        step=state.step + 1,
-    )
-    return state_new, info
-
-
-# ----------------- MAIN ORCHESTRATION -----------------
-
 
 def main():
-    print(f"Devices available: {jax.devices()}")
+    print(f"Running on Device: {jax.devices()}")
 
-    # 1. Configuration
-    grid = GridConfig(N=128, L=6.0)
-    phys = PhysicsConfig(dt=1e-3, stokes=1000.0, E_star=1.0)
+    # ----------------- CONFIGURATION -----------------
+    grid_cfg = GridConfig(N=128, L=3.0)
 
-    NT_ini = 100
-    NT_max = 5000
+    phys_cfg = PhysicsConfig(
+        scheme=IntegrationScheme.LOAD_CONTROL,
+        dt=1e-3,
+        stokes=1000.0,
+        E_star=1.0,
+        target_load=2.0 * jnp.pi / 3.0,
+        beta_sliding=0.0,
+        thermal_factor=0.0,  # 12.0 * 1e-5  # Leidenfrost toggle
+    )
 
-    # 2. Grids and Precomputations
-    x = jnp.linspace(-grid.L / 2, grid.L / 2, grid.N, endpoint=False) + grid.dx / 2
+    shape_cfg = ShapeConfig(
+        type=ShapeType.AXISYMMETRIC, c=0.5, n=2.0, add_roughness=False
+    )
+
+    pattern_cfg = PatternConfig(
+        enable=False,
+        type=PatternType.NONE,
+        amplitude=0.05,
+        wavelength=0.4,
+        start_x=-grid_cfg.L / 2,
+    )
+
+    sim_cfg = SimulationConfig(
+        dt=1e-3, NT_ini=200, NT_total=1000, chunk_size=10, max_iter=50, tolerance=1e-6
+    )
+
+    # ----------------- SETUP -----------------
+    x = (
+        jnp.linspace(-grid_cfg.L / 2, grid_cfg.L / 2, grid_cfg.N, endpoint=False)
+        + grid_cfg.dx / 2
+    )
     X, Y = jnp.meshgrid(x, x, indexing="ij")
-    rigid_shape = (X**2 + Y**2) / 2.0
 
-    print("Precomputing FFT elastic kernels...")
-    K_fft = precompute_elastic_kernels(grid.N, grid.dx)
+    base_shape = generate_base_shape(X, Y, shape_cfg)
+    static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
+    K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
-    # 3. Initialization Trajectory (Smoothing the approach)
-    t1 = -NT_ini * phys.dt
-    Time_ini = jnp.linspace(t1, 0.0, NT_ini + 1, dtype=jnp.float64)
-    time_pow = Time_ini**2
-    D_ini = 1.0 - (Time_ini - time_pow / (2.0 * t1))
-    V_ini = -1.0 + Time_ini / t1
+    init_scenario = "leidenfrost"  # Define startup trajectory
+    Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
+        sim_cfg, phys_cfg, shape_cfg, scenario=init_scenario
+    )
 
-    # Instantiate initial state (at start of initialization curve)
-    state = create_initial_state(grid, D_init=D_ini[0], V_init=V_ini[0], t_init=t1)
-    recorder = StateRecorder(record_interval=50, grid=grid)
+    state = create_initial_state(
+        grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
+    )
+    recorder = StateRecorder(record_interval=sim_cfg.chunk_size, grid=grid_cfg)
 
-    t0 = time.perf_counter()
-
-    # --- PHASE 1: PRESCRIBED APPROACH ---
-    print(f"Running Initialization Phase ({NT_ini} steps)...")
-    for i in range(NT_ini):
-        state, info = step_prescribed(
-            state, D_ini[i + 1], V_ini[i + 1], rigid_shape, K_fft, phys, grid
+    # ----------------- INITIALIZATION PHASE -----------------
+    print(f"Executing {init_scenario} initialization phase...")
+    for i in range(sim_cfg.NT_ini):
+        current_rigid_shape = compute_dynamic_shape(
+            X, Y, Time_ini[i + 1], static_shape, Beta_ini[i + 1], pattern_cfg
         )
 
-        if info > 0:
-            print(f"Warning: GMRES hit max iterations at init step {i}")
+        current_load = (
+            float(Load_ini[i + 1])
+            if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
+            else phys_cfg.target_load
+        )
 
-    # --- PHASE 2: FULLY COUPLED DYNAMICS ---
-    print("Running Dynamic Bouncing Phase...")
-    for i in tqdm(range(NT_max)):
-        state, info = step_dynamic(state, rigid_shape, K_fft, phys, grid)
+        p_new, V_sol, _ = solve_pressure(
+            p_guess=state.p,
+            w_old=state.w,
+            h_old=state.h,
+            V_guess=state.V,
+            K_fft=K_fft,
+            dt=sim_cfg.dt,
+            dx=grid_cfg.dx,
+            stokes=phys_cfg.stokes,
+            E_star=phys_cfg.E_star,
+            target_load=current_load,
+            cfg=phys_cfg,
+            tol=sim_cfg.tolerance,
+            maxiter=sim_cfg.max_iter,
+        )
 
-        # Async buffer
-        recorder.record(state)
+        p_new = jnp.maximum(p_new, 0.0)  # Cavitation
+        w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
 
-        if info > 0:
-            print(f"Warning: GMRES failed to converge at step {i}")
+        is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
+        current_V = V_sol if is_load_control else V_ini[i + 1]
+        current_D = (
+            (state.D + current_V * sim_cfg.dt) if is_load_control else D_ini[i + 1]
+        )
 
-        # Rebound condition: Break if velocity approaches incoming speed and sphere is far away
-        if float(state.V) > 0.95 and float(state.D) > 0.95:
-            print(f"\nRebound detected at t={state.t:.3f}. Terminating early.")
+        h_new = current_D + current_rigid_shape + w_new
+
+        state = state.replace(
+            p=p_new,
+            w=w_new,
+            h=h_new,
+            D=current_D,
+            V=current_V,
+            t=state.t + sim_cfg.dt,
+            step=state.step + 1,
+        )
+
+    # ----------------- MAIN SIMULATION LOOP -----------------
+    print(f"Compiling {jax.devices()[0].platform} chunk loop...")
+    chunk_step_fn = jax.jit(
+        make_chunk_step(
+            X, Y, static_shape, pattern_cfg, K_fft, phys_cfg, grid_cfg, sim_cfg
+        )
+    )
+
+    _ = chunk_step_fn(state)  # Trigger JIT compilation
+
+    t0 = time.perf_counter()
+    num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
+    print(
+        f"Simulating {sim_cfg.NT_total} coupled steps on {jax.devices()[0].platform} across {num_chunks} chunks..."
+    )
+
+    for _ in tqdm(range(num_chunks)):
+        state, history = chunk_step_fn(state)
+
+        (
+            p_history,
+            h_history,
+            D_history,
+            V_history,
+            Fx_history,
+            Fy_history,
+            res_history,
+            t_history,
+        ) = history
+
+        # Log the final state of the chunk
+        last_state = SimulationState(
+            p=p_history[-1],
+            h=h_history[-1],
+            w=state.w,
+            D=float(D_history[-1]),
+            V=float(V_history[-1]),
+            t=float(t_history[-1]),
+            step=int(state.step),
+            Fx=float(Fx_history[-1]),
+            Fy=float(Fy_history[-1]),
+            residual=float(res_history[-1]),
+        )
+        recorder.record(last_state)
+
+        if (
+            phys_cfg.scheme == IntegrationScheme.INERTIAL
+            and float(state.V) > 0
+            and float(state.D) > 1.0
+        ):
+            print(f"\nRebound detected early at t={state.t:.3f}")
             break
 
-    print(f"Simulation complete in {time.perf_counter() - t0:.3f} seconds.")
-
-    # 4. HDF5 Export
-    recorder.export_hdf5("results/final_state.h5", grid)
+    print(
+        f"Physics engine execution completed in {time.perf_counter() - t0:.3f} seconds."
+    )
+    os.makedirs("results", exist_ok=True)
+    recorder.export_hdf5(
+        "output.h5", grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
+    )
 
 
 if __name__ == "__main__":
-    # Ensure results directory exists
-    os.makedirs("results", exist_ok=True)
     main()

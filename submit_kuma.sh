@@ -35,4 +35,4 @@ export PYTHONUNBUFFERED="1"
 #uv sync
 
 # 5. Execute Simulation
-uv run python main_gpu.py
+uv run python main.py
