@@ -39,7 +39,7 @@ class PhysicsConfig:
     stokes: float = 1000.0
     E_star: float = 1.0
     mass: float = 1.0
-    target_load: float = 1.0
+    target_load: float = 0.0
     beta_sliding: float = 0.0
     thermal_factor: float = 0.0
 

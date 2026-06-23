@@ -46,7 +46,7 @@ uv run python main.py \
     --n 2.0 \
     --c 0.5 \
     --NT_ini 200 \
-    --NT 10000 \
+    --NT_total 10000 \
     --chunk_size 1000 \
     --max_iter 500 \
-    --tolerance 1e-6 \
+    --tolerance 1e-6

@@ -73,7 +73,7 @@ def plot_simulation_results(h5_file: str, save_dir: str):
 
     # 2. Centerline Profiles
     fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
-    indices = np.linspace(0, len(t) - 1, 15, dtype=int)
+    indices = np.linspace(0, len(t) - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(indices)))
     
     for idx, c in zip(indices, colors):
@@ -104,7 +104,7 @@ def plot_simulation_results(h5_file: str, save_dir: str):
         title_str = "Steady State"
 
     fig3, axs3 = plt.subplots(1, 2, figsize=(14, 6))
-    extent = [x[0], x[-1], x[0], x[-1]]
+    extent = [-L/2, L/2, -L/2, L/2]
     
     im1 = axs3[0].imshow(p_snapshots[idx_snap].T, extent=extent, origin='lower', cmap='plasma')
     axs3[0].set_title(f"Pressure ($p$)")
@@ -133,5 +133,7 @@ if __name__ == "__main__":
     if not os.path.exists(data_file):
         print(f"Error: No simulation data found at {data_file}")
         sys.exit(1)
+
+    L = args.L if hasattr(args, 'L') else 3.0  # Default domain size if not specified
         
     plot_simulation_results(data_file, target_dir)
