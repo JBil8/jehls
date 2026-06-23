@@ -35,4 +35,18 @@ export PYTHONUNBUFFERED="1"
 #uv sync
 
 # 5. Execute Simulation
-uv run python main.py
+uv run python main.py \
+    --scenario impact \
+    --scheme inertial \
+    --stokes 1000.0 \
+    --shape_type axisymmetric \
+    --dt 0.001 \
+    --L 4.0 \
+    --N 512 \
+    --n 2.0 \
+    --c 0.5 \
+    --NT_ini 200 \
+    --NT 10000 \
+    --chunk_size 1000 \
+    --max_iter 500 \
+    --tolerance 1e-6 \

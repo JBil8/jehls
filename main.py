@@ -9,12 +9,11 @@ from config import (
     GridConfig,
     IntegrationScheme,
     PatternConfig,
-    PatternType,
     PhysicsConfig,
     ShapeConfig,
-    ShapeType,
     SimulationConfig,
 )
+from src.utils.cli import get_parser, setup_run_env, build_config
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import get_initialization_arrays
@@ -34,33 +33,16 @@ def main():
     print(f"Running on Device: {jax.devices()}")
 
     # ----------------- CONFIGURATION -----------------
-    grid_cfg = GridConfig(N=128, L=3.0)
-
-    phys_cfg = PhysicsConfig(
-        scheme=IntegrationScheme.LOAD_CONTROL,
-        dt=1e-3,
-        stokes=1000.0,
-        E_star=1.0,
-        target_load=2.0 * jnp.pi / 3.0,
-        beta_sliding=0.0,
-        thermal_factor=0.0,  # 12.0 * 1e-5  # Leidenfrost toggle
-    )
-
-    shape_cfg = ShapeConfig(
-        type=ShapeType.AXISYMMETRIC, c=0.5, n=2.0, add_roughness=False
-    )
-
-    pattern_cfg = PatternConfig(
-        enable=False,
-        type=PatternType.NONE,
-        amplitude=0.05,
-        wavelength=0.4,
-        start_x=-grid_cfg.L / 2,
-    )
-
-    sim_cfg = SimulationConfig(
-        dt=1e-3, NT_ini=200, NT_total=1000, chunk_size=10, max_iter=50, tolerance=1e-6
-    )
+    parser = get_parser()
+    args = parser.parse_args()
+    
+    run_dir = setup_run_env(args)
+    
+    grid_cfg = build_config(args, GridConfig)
+    phys_cfg = build_config(args, PhysicsConfig)
+    shape_cfg = build_config(args, ShapeConfig)
+    pattern_cfg = build_config(args, PatternConfig)
+    sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
     x = (
@@ -73,11 +55,10 @@ def main():
     static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
-    init_scenario = "leidenfrost"  # Define startup trajectory
+    init_scenario = args.scenario if args.scenario in ["impact", "tribology", "leidenfrost", "adhesion"] else "impact"
     Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg, scenario=init_scenario
     )
-
     state = create_initial_state(
         grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
     )
@@ -189,10 +170,9 @@ def main():
     print(
         f"Physics engine execution completed in {time.perf_counter() - t0:.3f} seconds."
     )
-    os.makedirs("results", exist_ok=True)
-    recorder.export_hdf5(
-        "output.h5", grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
-    )
+    h5_path = os.path.join(run_dir, "data.h5")
+    recorder.export_hdf5(h5_path, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg)
+
 
 
 if __name__ == "__main__":

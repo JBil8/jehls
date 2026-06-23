@@ -52,7 +52,7 @@ class PhysicsConfig:
 class ShapeConfig:
     c: float = 0.5
     n: float = 2.0
-    type: ShapeType = ShapeType.AXISYMMETRIC
+    shape_type: ShapeType = ShapeType.AXISYMMETRIC
     aspect_ratio: float = 1.0
     n_lobs: int = 3
     A_lobs: float = 0.1
@@ -63,7 +63,7 @@ class ShapeConfig:
 @dataclass(frozen=True)
 class PatternConfig:
     enable: bool = False
-    type: PatternType = PatternType.NONE
+    pattern_type: PatternType = PatternType.NONE
     amplitude: float = 0.05
     width: float = 0.1
     wavelength: float = 0.2
