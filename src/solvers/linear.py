@@ -1,3 +1,4 @@
+import math
 from functools import partial
 
 import jax
@@ -5,6 +6,7 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import bicgstab
 
 from config import IntegrationScheme, PhysicsConfig
+from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 
 
@@ -15,6 +17,93 @@ def compute_jacobi_preconditioner(
     K_00 = (4.0 * dx / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
     reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
     return K_00 + reynolds_diag
+
+
+@jax.jit
+def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
+    """Computes div(h^3 grad(p)) strictly from cell-centered h^3."""
+    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
+    h3_pad = jnp.pad(h3, 1, mode="edge")
+
+    h3_E = (h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1]) / 2.0
+    h3_W = (h3_pad[1:-1, 1:-1] + h3_pad[1:-1, :-2]) / 2.0
+    h3_N = (h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1]) / 2.0
+    h3_S = (h3_pad[1:-1, 1:-1] + h3_pad[:-2, 1:-1]) / 2.0
+
+    dp_E = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
+    dp_W = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
+    dp_N = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
+    dp_S = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
+
+    return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
+
+
+@jax.jit
+def restrict_residual(r: jnp.ndarray) -> jnp.ndarray:
+    """4-to-1 arithmetic averaging for the residual."""
+    N, M = r.shape
+    return r.reshape(N // 2, 2, M // 2, 2).mean(axis=(1, 3))
+
+
+@jax.jit
+def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
+    """Bilinear interpolation for the correction."""
+    N, M = e_coarse.shape
+    return jax.image.resize(e_coarse, (N * 2, M * 2), method="bilinear")
+
+
+def jacobi_smooth(
+    e: jnp.ndarray, r: jnp.ndarray, h3: jnp.ndarray, dt: float, dx: float, stokes: float, K_00: float, iterations: int = 2
+) -> jnp.ndarray:
+    """Stationary weighted Jacobi smoother for the fluid-dominated system."""
+    D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
+    omega = 0.8  # Weighted Jacobi damping parameter
+
+    def body_fun(i, e_val):
+        fluid_div = apply_fluid_operator(e_val, h3, dx)
+        A_e = K_00 * e_val - dt * stokes * fluid_div
+        return e_val + omega * (r - A_e) / D
+
+    return jax.lax.fori_loop(0, iterations, body_fun, e)
+
+
+def v_cycle(
+    r: jnp.ndarray, h3_hierarchy: tuple, dt: float, dx_fine: float, stokes: float, E_star: float, level: int = 0, max_levels: int = 4
+) -> jnp.ndarray:
+    """
+    Recursive Geometric Multigrid V-Cycle.
+    JAX statically unrolls this recursion during tracing to bypass dynamic shape limits.
+    """
+    dx_l = dx_fine * (2**level)
+    h3_l = h3_hierarchy[level]
+    K_00_l = (4.0 * dx_l / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
+
+    if level == max_levels - 1:
+        # Coarsest grid exact solve (heavily smoothed)
+        return jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50)
+
+    # 1. Pre-smooth
+    e = jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
+
+    # 2. Compute residual
+    fluid_div = apply_fluid_operator(e, h3_l, dx_l)
+    A_e = K_00_l * e - dt * stokes * fluid_div
+    res_l = r - A_e
+
+    # 3. Restrict
+    res_coarse = restrict_residual(res_l)
+
+    # 4. Recursive Coarse Solve
+    e_coarse = v_cycle(res_coarse, h3_hierarchy, dt, dx_fine, stokes, E_star, level + 1, max_levels)
+
+    # 5. Prolongate
+    e_fine = prolongate_correction(e_coarse)
+
+    # 6. Post-smooth
+    e = e + e_fine
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
+
+    return e
 
 
 @partial(jax.jit, static_argnames=["maxiter", "cfg"])
@@ -33,14 +122,24 @@ def solve_pressure(
     tol: float = 1e-6,
     maxiter: int = 500,
 ):
-
-    D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
+    N = p_guess.shape[0]
 
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
 
-    def M_op(x):
-        return x / D
+    # Trace-time logic: Route to Multigrid for N >= 256, otherwise strictly Jacobi.
+    if N >= 256:
+        # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
+        max_levels = min(6, max(1, int(math.log2(N)) - 4))
+        h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+
+        def M_op(x):
+            return v_cycle(x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels)
+    else:
+        D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
+
+        def M_op(x):
+            return x / D
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 

@@ -1,11 +1,75 @@
 import jax.numpy as jnp
 import jax.scipy.sparse.linalg as jsp_linalg
+import numpy as np
+import jax
+
 
 from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.residuals import apply_linear_operator
 
-# Import your actual operators here
-from src.solvers.linear import compute_jacobi_preconditioner
+from src.physics.lubrication import restrict_conductivity
+from src.solvers.linear import restrict_residual, prolongate_correction, v_cycle, compute_jacobi_preconditioner
+
+
+def test_harmonic_mean_restriction():
+    # Construct a 4x4 h^3 array with a known bottleneck
+    # Block 1 (top-left) has extreme bottleneck: h3 = 1 and 100
+    # Harmonic mean of (1, 100, 100, 100)
+    # 1/h3 = (1 + 0.01 + 0.01 + 0.01) = 1.03
+    # HM = 4 / 1.03 = 3.883495
+    h3_fine = np.full((4, 4), 100.0)
+    h3_fine[0, 0] = 1.0 
+    
+    # Block 2 (bottom-right) is uniform: h3 = 10.0
+    h3_fine[2:, 2:] = 10.0
+    
+    h3_coarse = restrict_conductivity(jnp.array(h3_fine))
+    
+    assert h3_coarse.shape == (2, 2)
+    np.testing.assert_allclose(h3_coarse[0, 0], 3.883495, rtol=1e-5)
+    np.testing.assert_allclose(h3_coarse[1, 1], 10.0, rtol=1e-5)
+
+
+def test_residual_restriction():
+    r_fine = np.ones((4, 4))
+    r_fine[0:2, 0:2] = 5.0
+    
+    r_coarse = restrict_residual(jnp.array(r_fine))
+    
+    assert r_coarse.shape == (2, 2)
+    np.testing.assert_allclose(r_coarse[0, 0], 5.0)
+    np.testing.assert_allclose(r_coarse[1, 1], 1.0)
+
+
+def test_prolongation_shape():
+    e_coarse = jnp.ones((16, 16))
+    e_fine = prolongate_correction(e_coarse)
+    assert e_fine.shape == (32, 32)
+
+
+def test_v_cycle_execution():
+    N = 64
+    r = jnp.ones((N, N))
+    h = jnp.ones((N, N)) * 2.0
+    
+    # Build 3-level hierarchy: 64, 32, 16
+    h3_fine = h**3
+    h3_1 = restrict_conductivity(h3_fine)
+    h3_2 = restrict_conductivity(h3_1)
+    hierarchy = (h3_fine, h3_1, h3_2)
+    
+    dt = 1e-3
+    dx = 1.0 / N
+    stokes = 1.0
+    E_star = 1e9
+    
+    # Execute the unrolled JAX function
+    e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
+        r, hierarchy, dt, dx, stokes, E_star, level=0, max_levels=3
+    )
+    
+    assert e_out.shape == (N, N)
+    assert not jnp.isnan(e_out).any()
 
 
 def test_preconditioner_efficiency():
