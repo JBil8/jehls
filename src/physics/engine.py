@@ -25,6 +25,7 @@ def make_chunk_step(
     sim_cfg: SimulationConfig,
 ):
 
+    @jax.checkpoint
     def chunk_inner_step(carry, _):
         state = carry
 

@@ -1,5 +1,3 @@
-from functools import partial
-
 import jax
 import jax.numpy as jnp
 
@@ -23,7 +21,7 @@ def apply_linear_operator(
     return w_p - dt * stokes * div_p
 
 
-@partial(jax.jit, static_argnames=["cfg"])
+@jax.jit
 def build_rhs(
     w_old: jnp.ndarray,
     V_new: float,
@@ -37,11 +35,9 @@ def build_rhs(
     rhs = w_old - V_new * dt
 
     # Optional explicitly-treated source terms
-    if cfg.beta_sliding != 0.0:
-        couette = compute_couette_term(h_old, dx, cfg.beta_sliding)
-        rhs -= dt * couette
+    couette = compute_couette_term(h_old, dx, cfg.beta_sliding)
+    rhs -= dt * couette
 
-    if cfg.thermal_factor != 0.0:
-        rhs -= dt * cfg.thermal_factor / h_old
+    rhs -= dt * cfg.thermal_factor / h_old
 
     return rhs

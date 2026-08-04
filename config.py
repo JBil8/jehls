@@ -1,6 +1,7 @@
-# config.py
 from dataclasses import dataclass
 from enum import Enum
+
+from jax.tree_util import register_pytree_node_class
 
 
 class IntegrationScheme(Enum):
@@ -22,16 +23,31 @@ class PatternType(Enum):
     WAVY_RIDGE = "wavy_ridge"
 
 
+@register_pytree_node_class
 @dataclass(frozen=True)
 class GridConfig:
-    N: int = 512
+    N: int = 128
     L: float = 3.0
 
     @property
     def dx(self) -> float:
         return self.L / self.N
 
+    def tree_flatten(self):
+        # Dynamic: physical dimensions
+        children = (self.L,)
+        # Static: grid resolution (dictates array shapes)
+        aux_data = (self.N,)
+        return (children, aux_data)
 
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        (N,) = aux_data
+        (L,) = children
+        return cls(N=N, L=L)
+
+
+@register_pytree_node_class
 @dataclass(frozen=True)
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
@@ -47,7 +63,38 @@ class PhysicsConfig:
     def lambda_lub(self) -> float:
         return 1.0 / self.stokes if self.stokes > 0 else 0.0
 
+    def tree_flatten(self):
+        # Dynamic: physics parameters
+        children = (
+            self.dt,
+            self.stokes,
+            self.E_star,
+            self.mass,
+            self.target_load,
+            self.beta_sliding,
+            self.thermal_factor,
+        )
+        # Static: integration scheme
+        aux_data = (self.scheme,)
+        return (children, aux_data)
 
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        (scheme,) = aux_data
+        dt, stokes, E_star, mass, target_load, beta_sliding, thermal_factor = children
+        return cls(
+            scheme=scheme,
+            dt=dt,
+            stokes=stokes,
+            E_star=E_star,
+            mass=mass,
+            target_load=target_load,
+            beta_sliding=beta_sliding,
+            thermal_factor=thermal_factor,
+        )
+
+
+@register_pytree_node_class
 @dataclass(frozen=True)
 class ShapeConfig:
     c: float = 0.5
@@ -56,10 +103,33 @@ class ShapeConfig:
     aspect_ratio: float = 1.0
     n_lobs: int = 3
     A_lobs: float = 0.1
-    add_roughness: bool = False
-    roughness_amp: float = 0.0
+    add_roughness: bool = True
+    roughness_amp: float = 0.001
+
+    def tree_flatten(self):
+        # Dynamic: geometric coefficients
+        children = (self.c, self.n, self.aspect_ratio, self.A_lobs, self.roughness_amp)
+        # Static: shape type, lobe count, boolean flags
+        aux_data = (self.shape_type, self.n_lobs, self.add_roughness)
+        return (children, aux_data)
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        shape_type, n_lobs, add_roughness = aux_data
+        c, n, aspect_ratio, A_lobs, roughness_amp = children
+        return cls(
+            shape_type=shape_type,
+            n_lobs=n_lobs,
+            add_roughness=add_roughness,
+            c=c,
+            n=n,
+            aspect_ratio=aspect_ratio,
+            A_lobs=A_lobs,
+            roughness_amp=roughness_amp,
+        )
 
 
+@register_pytree_node_class
 @dataclass(frozen=True)
 class PatternConfig:
     enable: bool = False
@@ -69,7 +139,28 @@ class PatternConfig:
     wavelength: float = 0.2
     start_x: float = -1.5
 
+    def tree_flatten(self):
+        # Dynamic: pattern dimensions
+        children = (self.amplitude, self.width, self.wavelength, self.start_x)
+        # Static: enable flag and pattern type
+        aux_data = (self.enable, self.pattern_type)
+        return (children, aux_data)
 
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        enable, pattern_type = aux_data
+        amplitude, width, wavelength, start_x = children
+        return cls(
+            enable=enable,
+            pattern_type=pattern_type,
+            amplitude=amplitude,
+            width=width,
+            wavelength=wavelength,
+            start_x=start_x,
+        )
+
+
+@register_pytree_node_class
 @dataclass(frozen=True)
 class SimulationConfig:
     dt: float = 1e-3
@@ -78,3 +169,23 @@ class SimulationConfig:
     chunk_size: int = 10
     max_iter: int = 50
     tolerance: float = 1e-6
+
+    def tree_flatten(self):
+        # Dynamic: time steps and tolerance
+        children = (self.dt, self.tolerance)
+        # Static: loop bounds and iteration counts
+        aux_data = (self.NT_ini, self.NT_total, self.chunk_size, self.max_iter)
+        return (children, aux_data)
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        NT_ini, NT_total, chunk_size, max_iter = aux_data
+        dt, tolerance = children
+        return cls(
+            NT_ini=NT_ini,
+            NT_total=NT_total,
+            chunk_size=chunk_size,
+            max_iter=max_iter,
+            dt=dt,
+            tolerance=tolerance,
+        )

@@ -17,11 +17,8 @@ def get_initialization_arrays(
     Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
 
     if scenario == "impact":
-        Beta_ini = (
-            phys_cfg.beta_sliding * (1.0 - Time_ini / t1)
-            if phys_cfg.beta_sliding > 0.0
-            else jnp.zeros_like(Time_ini)
-        )
+        Beta_ini = phys_cfg.beta_sliding * (1.0 - Time_ini / t1)
+
         Load_ini = jnp.zeros_like(Time_ini)
         D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
         V_ini = -1.0 + Time_ini / t1

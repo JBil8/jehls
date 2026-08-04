@@ -56,7 +56,14 @@ def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
 
 
 def jacobi_smooth(
-    e: jnp.ndarray, r: jnp.ndarray, h3: jnp.ndarray, dt: float, dx: float, stokes: float, K_00: float, iterations: int = 2
+    e: jnp.ndarray,
+    r: jnp.ndarray,
+    h3: jnp.ndarray,
+    dt: float,
+    dx: float,
+    stokes: float,
+    K_00: float,
+    iterations: int = 2,
 ) -> jnp.ndarray:
     """Stationary weighted Jacobi smoother for the fluid-dominated system."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
@@ -69,9 +76,17 @@ def jacobi_smooth(
 
     return jax.lax.fori_loop(0, iterations, body_fun, e)
 
+
 @jax.named_scope("v_cycle")
 def v_cycle(
-    r: jnp.ndarray, h3_hierarchy: tuple, dt: float, dx_fine: float, stokes: float, E_star: float, level: int = 0, max_levels: int = 4
+    r: jnp.ndarray,
+    h3_hierarchy: tuple,
+    dt: float,
+    dx_fine: float,
+    stokes: float,
+    E_star: float,
+    level: int = 0,
+    max_levels: int = 4,
 ) -> jnp.ndarray:
     """
     Recursive Geometric Multigrid V-Cycle.
@@ -83,10 +98,14 @@ def v_cycle(
 
     if level == max_levels - 1:
         # Coarsest grid exact solve (heavily smoothed)
-        return jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50)
+        return jacobi_smooth(
+            jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50
+        )
 
     # Pre-smooth
-    e = jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
+    e = jacobi_smooth(
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
+    )
 
     # Compute residual
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
@@ -97,7 +116,9 @@ def v_cycle(
     res_coarse = restrict_residual(res_l)
 
     # Recursive Coarse Solve
-    e_coarse = v_cycle(res_coarse, h3_hierarchy, dt, dx_fine, stokes, E_star, level + 1, max_levels)
+    e_coarse = v_cycle(
+        res_coarse, h3_hierarchy, dt, dx_fine, stokes, E_star, level + 1, max_levels
+    )
 
     # Prolongate
     e_fine = prolongate_correction(e_coarse)
@@ -108,8 +129,9 @@ def v_cycle(
 
     return e
 
+
 @jax.named_scope("solve_pressure")
-@partial(jax.jit, static_argnames=["maxiter", "cfg"])
+@partial(jax.jit, static_argnames=["maxiter"])
 def solve_pressure(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -137,7 +159,9 @@ def solve_pressure(
         h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
 
         def M_op(x):
-            return v_cycle(x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels)
+            return v_cycle(
+                x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
+            )
     else:
         D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
 
