@@ -25,7 +25,7 @@ export NCCL_IB_DISABLE=1
 
 # Forces 64-bit precision for the finite volume solver before Python loads.
 export JAX_ENABLE_X64="True"
-# Force JAX usi of cude
+# Force JAX use of cuda
 export JAX_PLATFORM_NAME="cuda"
 
 # Forces Python to stream print statements to the .out file immediately.
@@ -38,15 +38,17 @@ export PYTHONUNBUFFERED="1"
 uv run python main.py \
     --scenario impact \
     --scheme inertial \
-    --stokes 1000.0 \
+    --stokes 2000.0 \
     --shape_type axisymmetric \
     --dt 0.001 \
     --L 4.0 \
-    --N 512 \
+    --N 1024 \
     --n 2.0 \
     --c 0.5 \
-    --NT_ini 200 \
+    --NT_ini 100 \
     --NT_total 10000 \
-    --chunk_size 1000 \
-    --max_iter 500 \
-    --tolerance 1e-6
+    --chunk_size 100 \
+    --max_iter 50 \
+    --tolerance 1e-6 \
+    --profile \
+    --profile_dir .profiling
