@@ -21,7 +21,10 @@ def compute_jacobi_preconditioner(
 
 @jax.jit
 def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
-    """Computes div(h^3 grad(p)) strictly from cell-centered h^3."""
+    """Computes div(h^3 grad(p)) from cell-centered h^3.
+    Uses second-order central differences with Dirichlet boundary conditions (p=0).
+    Harmonic averaging is used to compute h^3 at the cell faces.
+    """
     p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
     h3_pad = jnp.pad(h3, 1, mode="edge")
 
@@ -82,24 +85,24 @@ def v_cycle(
         # Coarsest grid exact solve (heavily smoothed)
         return jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50)
 
-    # 1. Pre-smooth
+    # Pre-smooth
     e = jacobi_smooth(jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
 
-    # 2. Compute residual
+    # Compute residual
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
     A_e = K_00_l * e - dt * stokes * fluid_div
     res_l = r - A_e
 
-    # 3. Restrict
+    # Restrict
     res_coarse = restrict_residual(res_l)
 
-    # 4. Recursive Coarse Solve
+    # Recursive Coarse Solve
     e_coarse = v_cycle(res_coarse, h3_hierarchy, dt, dx_fine, stokes, E_star, level + 1, max_levels)
 
-    # 5. Prolongate
+    # Prolongate
     e_fine = prolongate_correction(e_coarse)
 
-    # 6. Post-smooth
+    # Post-smooth
     e = e + e_fine
     e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
 

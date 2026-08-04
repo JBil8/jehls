@@ -24,7 +24,7 @@ class PatternType(Enum):
 
 @dataclass(frozen=True)
 class GridConfig:
-    N: int = 128
+    N: int = 256
     L: float = 3.0
 
     @property
@@ -74,7 +74,7 @@ class PatternConfig:
 class SimulationConfig:
     dt: float = 1e-3
     NT_ini: int = 100
-    NT_total: int = 1000
+    NT_total: int = 10000
     chunk_size: int = 10
-    max_iter: int = 500
+    max_iter: int = 10
     tolerance: float = 1e-6

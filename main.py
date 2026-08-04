@@ -93,7 +93,7 @@ def main():
             maxiter=sim_cfg.max_iter,
         )
 
-        p_new = jnp.maximum(p_new, 0.0)  # Cavitation
+        # p_new = jnp.maximum(p_new, 0.0)  # Cavitation
         w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
 
         is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
