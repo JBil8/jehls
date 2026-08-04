@@ -3,6 +3,7 @@ import time
 
 import jax
 import jax.numpy as jnp
+import jax.profiler
 from tqdm import tqdm
 
 from config import (
@@ -13,7 +14,6 @@ from config import (
     ShapeConfig,
     SimulationConfig,
 )
-from src.utils.cli import get_parser, setup_run_env, build_config
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import get_initialization_arrays
@@ -24,6 +24,7 @@ from src.physics.shapes import (
 )
 from src.solvers.linear import solve_pressure
 from src.state import SimulationState, create_initial_state
+from src.utils.cli import build_config, get_parser, setup_run_env
 from src.utils.io import StateRecorder
 
 jax.config.update("jax_enable_x64", True)
@@ -35,9 +36,9 @@ def main():
     # ----------------- CONFIGURATION -----------------
     parser = get_parser()
     args = parser.parse_args()
-    
+
     run_dir = setup_run_env(args)
-    
+
     grid_cfg = build_config(args, GridConfig)
     phys_cfg = build_config(args, PhysicsConfig)
     shape_cfg = build_config(args, ShapeConfig)
@@ -55,7 +56,11 @@ def main():
     static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
-    init_scenario = args.scenario if args.scenario in ["impact", "tribology", "leidenfrost", "adhesion"] else "impact"
+    init_scenario = (
+        args.scenario
+        if args.scenario in ["impact", "tribology", "leidenfrost", "adhesion"]
+        else "impact"
+    )
     Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg, scenario=init_scenario
     )
@@ -122,7 +127,8 @@ def main():
         )
     )
 
-    _ = chunk_step_fn(state)  # Trigger JIT compilation
+    warmup_state, _ = chunk_step_fn(state)
+    jax.block_until_ready(warmup_state)
 
     t0 = time.perf_counter()
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
@@ -130,8 +136,27 @@ def main():
         f"Simulating {sim_cfg.NT_total} coupled steps on {jax.devices()[0].platform} across {num_chunks} chunks..."
     )
 
-    for _ in tqdm(range(num_chunks)):
-        state, history = chunk_step_fn(state)
+    profiling_enabled = args.profile
+    base_profile_dir = getattr(args, "profile_dir", os.path.join(run_dir, "tb_profile"))
+    num_snapshots = 10
+    profile_interval = max(1, num_chunks // num_snapshots)
+
+    for chunk_idx in tqdm(range(num_chunks)):
+        # determine if profiling is enabled for this chunk
+        is_profiling_chunk = profiling_enabled and (chunk_idx % profile_interval == 0)
+
+        if is_profiling_chunk:
+            # Create a unique sub-directory for this snapshot so TensorBoard separates them cleanly
+            current_trace_dir = os.path.join(base_profile_dir, f"chunk_{chunk_idx:04d}")
+            jax.profiler.start_trace(current_trace_dir)
+
+        # Annotate step boundaries in the TensorBoard timeline
+        with jax.profiler.StepTraceAnnotation("chunk", step_num=chunk_idx):
+            state, history = chunk_step_fn(state)
+
+            if is_profiling_chunk:
+                # Force CPU-GPU sync to accurately frame the step duration in the profiler
+                jax.block_until_ready(state)
 
         (
             p_history,
@@ -159,6 +184,11 @@ def main():
         )
         recorder.record(last_state)
 
+        # Stop tracing immediately after the chunk is done
+        if is_profiling_chunk:
+            jax.profiler.stop_trace()
+
+        # Check for early exit (e.g., rebound)
         if (
             phys_cfg.scheme == IntegrationScheme.INERTIAL
             and float(state.V) > 0
@@ -172,7 +202,6 @@ def main():
     )
     h5_path = os.path.join(run_dir, "data.h5")
     recorder.export_hdf5(h5_path, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg)
-
 
 
 if __name__ == "__main__":

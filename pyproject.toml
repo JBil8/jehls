@@ -22,6 +22,8 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 dev = [
     "pyright>=1.1.410",
     "ruff>=0.15.18",
+    "tensorboard>=2.21.0",
+    "tensorboard-plugin-profile>=2.23.0",
 ]
 
 

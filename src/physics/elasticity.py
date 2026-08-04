@@ -1,5 +1,5 @@
 import jax.numpy as jnp
-from jax import jit
+from jax import jit, named_scope
 
 
 def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
@@ -23,7 +23,7 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     # Store the FFT
     return jnp.fft.fft2(K_spatial)
 
-
+@named_scope("compute_deformation")
 @jit
 def compute_deformation(
     p: jnp.ndarray, K_fft: jnp.ndarray, E_star: float

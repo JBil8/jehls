@@ -69,7 +69,7 @@ def jacobi_smooth(
 
     return jax.lax.fori_loop(0, iterations, body_fun, e)
 
-
+@jax.named_scope("v_cycle")
 def v_cycle(
     r: jnp.ndarray, h3_hierarchy: tuple, dt: float, dx_fine: float, stokes: float, E_star: float, level: int = 0, max_levels: int = 4
 ) -> jnp.ndarray:
@@ -108,7 +108,7 @@ def v_cycle(
 
     return e
 
-
+@jax.named_scope("solve_pressure")
 @partial(jax.jit, static_argnames=["maxiter", "cfg"])
 def solve_pressure(
     p_guess: jnp.ndarray,

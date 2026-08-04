@@ -40,7 +40,9 @@ def get_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scenario", type=str, required=True, 
                         choices=["impact", "tribology", "leidenfrost", "adhesion"])
     parser.add_argument("--base_dir", type=str, default="results")
-    
+    parser.add_argument("--profile", action="store_true", help="Enable profiling")
+    parser.add_argument("--profile_dir", type=str, default="./profile_data", help="Directory to save profiling data") 
+
     # Dynamically ingest all configurations
     _add_dataclass_args(parser, GridConfig)
     _add_dataclass_args(parser, PhysicsConfig)
