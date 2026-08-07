@@ -23,7 +23,7 @@ from src.physics.shapes import (
     generate_base_shape,
 )
 from src.solvers.linear import solve_pressure
-from src.state import SimulationState, create_initial_state
+from src.state import create_initial_state
 from src.utils.cli import build_config, get_parser, setup_run_env
 from src.utils.io import StateRecorder
 
@@ -159,30 +159,33 @@ def main():
                 jax.block_until_ready(state)
 
         (
-            p_history,
-            h_history,
             D_history,
             V_history,
             Fx_history,
             Fy_history,
             res_history,
             t_history,
+            Force_history,
+            hc_history,
+            hmin_history,
         ) = history
 
-        # Log the final state of the chunk
-        last_state = SimulationState(
-            p=p_history[-1],
-            h=h_history[-1],
-            w=state.w,
-            D=float(D_history[-1]),
-            V=float(V_history[-1]),
-            t=float(t_history[-1]),
-            step=int(state.step),
-            Fx=float(Fx_history[-1]),
-            Fy=float(Fy_history[-1]),
-            residual=float(res_history[-1]),
+        recorder.record_scalars(
+            t_history,
+            D_history,
+            V_history,
+            Force_history,
+            Fx_history,
+            Fy_history,
+            hc_history,
+            hmin_history,
+            res_history,
         )
-        recorder.record(last_state)
+
+        if (chunk_idx % sim_cfg.grid_save_interval == 0) or (
+            chunk_idx == num_chunks - 1
+        ):
+            recorder.record_grids(p_snap=state.p, h_snap=state.h)
 
         # Stop tracing immediately after the chunk is done
         if is_profiling_chunk:

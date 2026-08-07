@@ -55,9 +55,6 @@ def make_chunk_step(
         w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
 
         Force = jnp.sum(p_new) * grid.dx**2
-        Fx, Fy = compute_tangential_forces(
-            p_new, state.h, grid.dx, beta_x=phys_cfg.beta_sliding, beta_y=0.0
-        )
 
         # Velocity and Position integration
         if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL:
@@ -73,15 +70,23 @@ def make_chunk_step(
         D_new = state.D + V_new * sim_cfg.dt
         h_new = D_new + current_rigid_shape + w_new
 
+        mid = grid.N // 2
+        hc = h_new[mid, mid]
+        hmin = jnp.min(h_new)
+        Fx, Fy = compute_tangential_forces(
+            p_new, state.h, grid.dx, beta_x=phys_cfg.beta_sliding, beta_y=0.0
+        )
+
         history = (
-            p_new,
-            state.h,
             state.D,
             V_new,
             Fx,
             Fy,
             final_residual,
             state.t + sim_cfg.dt,
+            Force,
+            hc,
+            hmin,
         )
 
         state_next = state.replace(

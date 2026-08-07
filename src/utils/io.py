@@ -21,24 +21,47 @@ class StateRecorder:
         self.history_residual = []
         self.grid = grid
 
-    def record(self, state):
-        self.history_p.append(np.array(state.p))
-        self.history_h.append(np.array(state.h))
-        self.history_t.append(state.t)
-        self.history_D.append(state.D)
-        self.history_V.append(state.V)
+    def record_scalars(
+        self,
+        t_chunk,
+        D_chunk,
+        V_chunk,
+        Force_chunk,
+        Fx_chunk,
+        Fy_chunk,
+        hc_chunk,
+        hmin_chunk,
+        res_chunk,
+    ):
+        # convert to numpy arrays for easier concatenation
+        t_chunk = np.asarray(t_chunk)
+        D_chunk = np.asarray(D_chunk)
+        V_chunk = np.asarray(V_chunk)
+        Force_chunk = np.asarray(Force_chunk)
+        Fx_chunk = np.asarray(Fx_chunk)
+        Fy_chunk = np.asarray(Fy_chunk)
+        hc_chunk = np.asarray(hc_chunk)
+        hmin_chunk = np.asarray(hmin_chunk)
+        res_chunk = np.asarray(res_chunk)
 
-        p_np = np.array(state.p)
-        h_np = np.array(state.h)
+        self.history_t.extend(t_chunk)
+        self.history_D.extend(D_chunk)
+        self.history_V.extend(V_chunk)
+        self.history_Force.extend(Force_chunk)
+        self.history_Fx.extend(Fx_chunk)
+        self.history_Fy.extend(Fy_chunk)
+        self.history_hc.extend(hc_chunk)
+        self.history_hmin.extend(hmin_chunk)
+        self.history_residual.extend(res_chunk)
 
-        self.history_Force.append(np.sum(p_np) * self.grid.dx**2)
-        self.history_Fx.append(state.Fx)
-        self.history_Fy.append(state.Fy)
+    def record_grids(self, p_snap, h_snap):
 
-        mid = self.grid.N // 2
-        self.history_hc.append(h_np[mid, mid])
-        self.history_hmin.append(np.min(h_np))
-        self.history_residual.append(state.residual)
+        # convert to numpy arrays for easier concatenation
+        p_snap = np.asarray(p_snap)
+        h_snap = np.asarray(h_snap)
+
+        self.history_p.append(p_snap)
+        self.history_h.append(h_snap)
 
     def export_hdf5(
         self,
