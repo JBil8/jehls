@@ -60,7 +60,7 @@ def create_loss_function(
             next_state, history = chunk_step_fn(curr_state)
 
             # Extract velocity history (index 3 based on your engine.py return tuple)
-            V_history = history[3]
+            V_history = history[1]
 
             # Update the maximum rebound velocity observed so far
             new_max_v = jnp.maximum(max_v, jnp.max(V_history))

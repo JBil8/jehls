@@ -29,7 +29,7 @@ export JAX_ENABLE_X64="True"
 export JAX_PLATFORM_NAME="cuda"
 
 # Forces Python to stream print statements to the .out file immediately.
-export PYTHONUNBUFFERED="1"
+# export PYTHONUNBUFFERED="1
 
 # This will complete instantly because you already ran it on the login node.
 #uv sync
@@ -39,7 +39,8 @@ uv run python main.py \
     --scenario impact \
     --scheme inertial \
     --stokes 2000.0 \
-    --shape_type axisymmetric \
+    --shape_type ellipsoid \
+    --aspect_ratio 2.0 \
     --dt 0.001 \
     --L 4.0 \
     --N 1024 \
@@ -47,7 +48,7 @@ uv run python main.py \
     --c 0.5 \
     --NT_ini 100 \
     --NT_total 10000 \
-    --chunk_size 100 \
+    --chunk_size 50 \
     --max_iter 50 \
     --tolerance 1e-6 \
     --profile \

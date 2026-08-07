@@ -174,17 +174,24 @@ class SimulationConfig:
     chunk_size: int = 10
     max_iter: int = 50
     tolerance: float = 1e-6
+    grid_save_interval: int = 2
 
     def tree_flatten(self):
         # Dynamic: time steps and tolerance
         children = (self.dt, self.tolerance)
         # Static: loop bounds and iteration counts
-        aux_data = (self.NT_ini, self.NT_total, self.chunk_size, self.max_iter)
+        aux_data = (
+            self.NT_ini,
+            self.NT_total,
+            self.chunk_size,
+            self.max_iter,
+            self.grid_save_interval,
+        )
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        NT_ini, NT_total, chunk_size, max_iter = aux_data
+        NT_ini, NT_total, chunk_size, max_iter, grid_save_interval = aux_data
         dt, tolerance = children
         return cls(
             NT_ini=NT_ini,
@@ -193,4 +200,5 @@ class SimulationConfig:
             max_iter=max_iter,
             dt=dt,
             tolerance=tolerance,
+            grid_save_interval=grid_save_interval,
         )
