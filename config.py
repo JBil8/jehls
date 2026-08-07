@@ -24,7 +24,7 @@ class PatternType(Enum):
 
 
 @register_pytree_node_class
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class GridConfig:
     N: int = 128
     L: float = 3.0
@@ -48,10 +48,9 @@ class GridConfig:
 
 
 @register_pytree_node_class
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
-    dt: float = 1e-3
     stokes: float = 1000.0
     E_star: float = 1.0
     mass: float = 1.0
@@ -66,7 +65,6 @@ class PhysicsConfig:
     def tree_flatten(self):
         # Dynamic: physics parameters
         children = (
-            self.dt,
             self.stokes,
             self.E_star,
             self.mass,
@@ -81,10 +79,9 @@ class PhysicsConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         (scheme,) = aux_data
-        dt, stokes, E_star, mass, target_load, beta_sliding, thermal_factor = children
+        stokes, E_star, mass, target_load, beta_sliding, thermal_factor = children
         return cls(
             scheme=scheme,
-            dt=dt,
             stokes=stokes,
             E_star=E_star,
             mass=mass,
@@ -95,7 +92,7 @@ class PhysicsConfig:
 
 
 @register_pytree_node_class
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ShapeConfig:
     c: float = 0.5
     n: float = 2.0
@@ -130,7 +127,7 @@ class ShapeConfig:
 
 
 @register_pytree_node_class
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PatternConfig:
     enable: bool = False
     pattern_type: PatternType = PatternType.NONE
@@ -138,10 +135,17 @@ class PatternConfig:
     width: float = 0.1
     wavelength: float = 0.2
     start_x: float = -1.5
+    phase_shift: float = 0.0  # <--- Add this
 
     def tree_flatten(self):
         # Dynamic: pattern dimensions
-        children = (self.amplitude, self.width, self.wavelength, self.start_x)
+        children = (
+            self.amplitude,
+            self.width,
+            self.wavelength,
+            self.start_x,
+            self.phase_shift,
+        )
         # Static: enable flag and pattern type
         aux_data = (self.enable, self.pattern_type)
         return (children, aux_data)
@@ -149,7 +153,7 @@ class PatternConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         enable, pattern_type = aux_data
-        amplitude, width, wavelength, start_x = children
+        amplitude, width, wavelength, start_x, phase_shift = children
         return cls(
             enable=enable,
             pattern_type=pattern_type,
@@ -157,15 +161,16 @@ class PatternConfig:
             width=width,
             wavelength=wavelength,
             start_x=start_x,
+            phase_shift=phase_shift,
         )
 
 
 @register_pytree_node_class
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class SimulationConfig:
-    dt: float = 1e-3
+    dt: float = 1e-2
     NT_ini: int = 10
-    NT_total: int = 10000
+    NT_total: int = 1000
     chunk_size: int = 10
     max_iter: int = 50
     tolerance: float = 1e-6

@@ -39,7 +39,7 @@ def make_chunk_step(
             h_old=state.h,
             V_guess=state.V,
             K_fft=K_fft,
-            dt=phys_cfg.dt,
+            dt=sim_cfg.dt,
             dx=grid.dx,
             stokes=phys_cfg.stokes,
             E_star=phys_cfg.E_star,
@@ -64,13 +64,13 @@ def make_chunk_step(
             V_new = V_sol
         elif phys_cfg.scheme == IntegrationScheme.INERTIAL:
             net_force = Force - phys_cfg.target_load
-            V_new = state.V + (net_force / phys_cfg.mass) * phys_cfg.dt
+            V_new = state.V + (net_force / phys_cfg.mass) * sim_cfg.dt
         elif phys_cfg.scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
             V_new = (
                 state.V
             )  # Remains constant at initialization value, need to improve this
 
-        D_new = state.D + V_new * phys_cfg.dt
+        D_new = state.D + V_new * sim_cfg.dt
         h_new = D_new + current_rigid_shape + w_new
 
         history = (
@@ -81,7 +81,7 @@ def make_chunk_step(
             Fx,
             Fy,
             final_residual,
-            state.t + phys_cfg.dt,
+            state.t + sim_cfg.dt,
         )
 
         state_next = state.replace(
@@ -90,7 +90,7 @@ def make_chunk_step(
             h=h_new,
             D=D_new,
             V=V_new,
-            t=state.t + phys_cfg.dt,
+            t=state.t + sim_cfg.dt,
             step=state.step + 1,
             Fx=Fx,
             Fy=Fy,
