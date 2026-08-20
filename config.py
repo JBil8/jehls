@@ -100,7 +100,7 @@ class ShapeConfig:
     aspect_ratio: float = 1.0
     n_lobs: int = 3
     A_lobs: float = 0.1
-    add_roughness: bool = True
+    add_roughness: bool = False
     roughness_amp: float = 0.001
 
     def tree_flatten(self):
@@ -135,7 +135,7 @@ class PatternConfig:
     width: float = 0.1
     wavelength: float = 0.2
     start_x: float = -1.5
-    phase_shift: float = 0.0  # <--- Add this
+    phase_shift: float = 0.0
 
     def tree_flatten(self):
         # Dynamic: pattern dimensions
@@ -168,13 +168,13 @@ class PatternConfig:
 @register_pytree_node_class
 @dataclass(frozen=True, eq=False)
 class SimulationConfig:
-    dt: float = 1e-2
-    NT_ini: int = 10
-    NT_total: int = 1000
-    chunk_size: int = 10
+    dt: float = 1e-3
+    NT_ini: int = 100
+    NT_total: int = 10000
+    chunk_size: int = 20
     max_iter: int = 50
     tolerance: float = 1e-6
-    grid_save_interval: int = 2
+    grid_save_interval: int = 10
 
     def tree_flatten(self):
         # Dynamic: time steps and tolerance

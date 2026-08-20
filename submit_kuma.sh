@@ -3,8 +3,8 @@
 #SBATCH --partition=h100
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --time=02:00:00
 #SBATCH --output=logs/ehl_%j.out
@@ -29,21 +29,23 @@ export JAX_ENABLE_X64="True"
 export JAX_PLATFORM_NAME="cuda"
 
 # Forces Python to stream print statements to the .out file immediately.
-# export PYTHONUNBUFFERED="1
+export PYTHONUNBUFFERED=1
 
 # This will complete instantly because you already ran it on the login node.
 #uv sync
+
+SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 
 # 5. Execute Simulation
 uv run python main.py \
     --scenario impact \
     --scheme inertial \
-    --stokes 2000.0 \
+    --stokes 1000.0 \
     --shape_type ellipsoid \
     --aspect_ratio 2.0 \
     --dt 0.001 \
-    --L 4.0 \
-    --N 1024 \
+    --L 6.0 \
+    --N 4096 \
     --n 2.0 \
     --c 0.5 \
     --NT_ini 100 \
@@ -51,5 +53,6 @@ uv run python main.py \
     --chunk_size 50 \
     --max_iter 50 \
     --tolerance 1e-6 \
-    --profile \
-    --profile_dir .profiling
+    --base_dir $SCRATCH_DIR/results 
+    # --profile \
+    # --profile_dir $SCRATCH_DIR/.profiling \
