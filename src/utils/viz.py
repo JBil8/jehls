@@ -81,7 +81,7 @@ def plot_simulation_results(h5_file: str, save_dir: str):
     grid_indices = np.linspace(0, N_grids - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
-    for idx_grid, c in zip(grid_indices, colors):
+    for idx_grid, c in zip(grid_indices, colors, strict=True):
         # Map grid index back to scalar index to get the correct timestamp
         idx_scalar = min(int((idx_grid / N_grids) * N_scalars), N_scalars - 1)
         axs2[0].plot(
