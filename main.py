@@ -46,6 +46,7 @@ def main():
     sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
+    # ----------------- SETUP -----------------
     x = (
         jnp.linspace(-grid_cfg.L / 2, grid_cfg.L / 2, grid_cfg.N, endpoint=False)
         + grid_cfg.dx / 2
@@ -67,7 +68,17 @@ def main():
     state = create_initial_state(
         grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
     )
-    recorder = StateRecorder(record_interval=sim_cfg.chunk_size, grid=grid_cfg)
+
+    # Initialize the direct-to-disk recorder
+    h5_path = os.path.join(run_dir, "data.h5")
+    recorder = StateRecorder(
+        filename=h5_path,
+        grid_cfg=grid_cfg,
+        phys_cfg=phys_cfg,
+        shape_cfg=shape_cfg,
+        pattern_cfg=pattern_cfg,
+        sim_cfg=sim_cfg,
+    )
 
     # ----------------- INITIALIZATION PHASE -----------------
     print(f"Executing {init_scenario} initialization phase...")
@@ -203,8 +214,6 @@ def main():
     print(
         f"Physics engine execution completed in {time.perf_counter() - t0:.3f} seconds."
     )
-    h5_path = os.path.join(run_dir, "data.h5")
-    recorder.export_hdf5(h5_path, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg)
 
 
 if __name__ == "__main__":
