@@ -152,21 +152,14 @@ def solve_pressure(
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
 
-    # Trace-time logic: Route to Multigrid for N >= 256, otherwise strictly Jacobi.
-    if N >= 256:
-        # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
-        max_levels = min(6, max(1, int(math.log2(N)) - 4))
-        h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+    # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
+    max_levels = min(6, max(1, int(math.log2(N)) - 4))
+    h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
 
-        def M_op(x):
-            return v_cycle(
-                x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
-            )
-    else:
-        D = compute_jacobi_preconditioner(h_old, dt, dx, stokes, E_star)
-
-        def M_op(x):
-            return x / D
+    def M_op(x):
+        return v_cycle(
+            x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
+        )
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 
@@ -186,9 +179,9 @@ def solve_pressure(
         V_new = (target_load - load0) / loadV
         p_new = p0 + V_new * pV
 
-        b_total = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, cfg=cfg)
-        residual_vec = b_total - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec)
+        b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, cfg=cfg)
+        residual_vec = b - A_op(p_new)
+        final_residual = jnp.linalg.norm(residual_vec) / jnp.linalg.norm(b)
 
     else:
         # Standard kinematic solve using known/explicit V_guess
@@ -197,6 +190,6 @@ def solve_pressure(
         V_new = V_guess
 
         residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec)
+        final_residual = jnp.linalg.norm(residual_vec) / jnp.linalg.norm(b)
 
     return p_new, V_new, final_residual
