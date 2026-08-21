@@ -153,6 +153,11 @@ def solve_pressure(
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
 
     # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
+    target_coarse_N = 32
+    max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
+
+    h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+
     max_levels = min(6, max(1, int(math.log2(N)) - 4))
     h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
 
