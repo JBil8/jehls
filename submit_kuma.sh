@@ -53,6 +53,6 @@ uv run python main.py \
     --chunk_size 50 \
     --max_iter 50 \
     --tolerance 1e-6 \
-    --base_dir $SCRATCH_DIR/results 
+    --base_dir $SCRATCH_DIR/results > $SCRATCH_DIR/run.out 2> $SCRATCH_DIR/run.err 
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \

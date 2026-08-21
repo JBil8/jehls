@@ -181,7 +181,9 @@ def solve_pressure(
 
         b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, cfg=cfg)
         residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / jnp.linalg.norm(b)
+        final_residual = jnp.linalg.norm(residual_vec) / (
+            jnp.linalg.norm(b) + 1e-15
+        )  # small epsilon to avoid division by zero
 
     else:
         # Standard kinematic solve using known/explicit V_guess
@@ -190,6 +192,8 @@ def solve_pressure(
         V_new = V_guess
 
         residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / jnp.linalg.norm(b)
+        final_residual = jnp.linalg.norm(residual_vec) / (
+            jnp.linalg.norm(b) + 1e-15
+        )  # small epsilon to avoid division by zero
 
     return p_new, V_new, final_residual
