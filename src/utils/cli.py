@@ -1,4 +1,6 @@
 import argparse
+import hashlib
+import json
 import os
 from dataclasses import fields
 from enum import Enum
@@ -85,13 +87,56 @@ def build_config(args, config_class):
 
 
 def setup_run_env(args) -> str:
-    """Builds hierarchical output directory from parsed parameters."""
-    run_dir = os.path.join(
-        args.base_dir,
-        args.scenario,
-        args.shape_type,
-        f"stokes_{args.stokes:.1f}",
-        f"beta_{args.beta_sliding:.2f}",
-    )
+    """Builds a unique hierarchical output directory using a config hash."""
+
+    # Exclude execution and IO parameters that do not alter
+    #  the physical or spatial state
+    excluded_keys = {
+        "NT_ini",
+        "NT_total",
+        "chunk_size",
+        "max_iter",
+        "grid_save_interval",
+        "base_dir",
+        "profile",
+        "profile_dir",
+        "scenario",
+    }
+
+    filtered_config = {}
+
+    # Dynamically scan all configuration dataclasses
+    for config_class in [
+        GridConfig,
+        PhysicsConfig,
+        ShapeConfig,
+        PatternConfig,
+        SimulationConfig,
+    ]:
+        for f in fields(config_class):
+            if f.name in excluded_keys:
+                continue
+
+            if hasattr(args, f.name):
+                val = getattr(args, f.name)
+
+                # Argparse stores Enums as strings; extract the default value for comparison
+                default_val = (
+                    f.default.value if isinstance(f.default, Enum) else f.default
+                )
+
+                # If a new parameter is added to config.py with a default value, old commands
+                # will implicitly use it, exclude it, and yield the exact same hash as before.
+                if val != default_val:
+                    filtered_config[f.name] = val
+
+    # Generate a 6-character hash of the active configuration
+    config_str = json.dumps(filtered_config, sort_keys=True)
+    short_hash = hashlib.md5(config_str.encode("utf-8")).hexdigest()[:6]
+
+    # Construct a safe, bounded path
+    folder_name = f"run_{short_hash}"
+    run_dir = os.path.join(args.base_dir, args.scenario, folder_name)
+
     os.makedirs(run_dir, exist_ok=True)
     return run_dir
