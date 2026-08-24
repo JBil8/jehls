@@ -41,18 +41,18 @@ uv run python main.py \
     --scenario impact \
     --scheme inertial \
     --stokes 1000.0 \
-    --shape_type ellipsoid \
+    --shape_type axysimmetric \
     --aspect_ratio 2.0 \
-    --dt 0.001 \
-    --L 6.0 \
-    --N 4096 \
+    --dt 0.0005 \
+    --L 4.0 \
+    --N 1024 \
     --n 2.0 \
     --c 0.5 \
-    --NT_ini 100 \
+    --NT_ini 200 \
     --NT_total 10000 \
     --chunk_size 50 \
     --max_iter 50 \
-    --tolerance 1e-6 \
-    --base_dir $SCRATCH_DIR/results > $SCRATCH_DIR/run.out 2> $SCRATCH_DIR/run.err 
+    --tolerance 1e-7 \
+    --base_dir $SCRATCH_DIR/results \ 
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \

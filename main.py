@@ -40,6 +40,16 @@ def main():
 
     run_dir = setup_run_env(args)
 
+    # redirect stdout and stderr to files in the run directory
+    out_fd = os.open(
+        os.path.join(run_dir, "run.out"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    )
+    err_fd = os.open(
+        os.path.join(run_dir, "run.err"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    )
+    os.dup2(out_fd, 1)
+    os.dup2(err_fd, 2)
+
     grid_cfg = build_config(args, GridConfig)
     phys_cfg = build_config(args, PhysicsConfig)
     shape_cfg = build_config(args, ShapeConfig)
