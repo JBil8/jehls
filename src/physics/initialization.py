@@ -50,6 +50,22 @@ def get_initialization_arrays(
         D_ini = jnp.full_like(Time_ini, D_start)
         V_ini = jnp.zeros_like(Time_ini)
 
+    elif scenario == "steady_sliding":
+        # Wu's steady-state indentation parameter (h0/h_infty = -0.1)
+        D_start = 0.1 + safety_buffer
+        D_target = -1.0  # Target indentation
+
+        # Ramp vertical position downward so pressure builds elastic deflection
+        D_ini = jnp.linspace(D_start, D_target, sim_cfg.NT_ini + 1)
+        V_ini = jnp.full_like(
+            Time_ini, (D_target - D_start) / (sim_cfg.NT_ini * sim_cfg.dt)
+        )
+        Load_ini = jnp.zeros_like(Time_ini)
+
+        # Ramp sliding velocity
+        target_beta = phys_cfg.beta_sliding
+        Beta_ini = jnp.linspace(0.0, target_beta, sim_cfg.NT_ini + 1)
+
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 

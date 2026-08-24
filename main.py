@@ -58,11 +58,7 @@ def main():
     static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
-    init_scenario = (
-        args.scenario
-        if args.scenario in ["impact", "tribology", "leidenfrost", "adhesion"]
-        else "impact"
-    )
+    init_scenario = args.scenario
     Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg, scenario=init_scenario
     )

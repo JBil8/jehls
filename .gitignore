@@ -10,3 +10,6 @@ wheels/
 .venv
 results/
 figures/
+*.csv
+scripts/
+data_comparison/

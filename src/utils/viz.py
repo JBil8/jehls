@@ -9,10 +9,8 @@ import numpy as np
 from src.utils.cli import get_parser, setup_run_env
 
 
-def plot_simulation_results(h5_file: str, save_dir: str):
+def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     with h5py.File(h5_file, "r") as f:
-        mode = f.attrs.get("scenario", "impact")
-
         x = f["x_grid"][:]
         mid = len(x) // 2
 
@@ -96,10 +94,26 @@ def plot_simulation_results(h5_file: str, save_dir: str):
     axs2[1].set_ylabel("Fluid Pressure ($p$)")
     axs2[1].grid(True)
 
+    axs2[0].set_xlim([-1.5, 1.5])
+    axs2[0].set_ylim([0, 0.5])
+
     fig2.suptitle(f"Centerline Evolution ({mode.capitalize()} Mode)")
     plt.tight_layout()
     plt.savefig(os.path.join(save_dir, "centerline_profiles.png"), dpi=300)
     plt.close(fig2)
+
+    # save the fluid pressure and film thickness snapshots
+    # as csv files for the last time step
+    np.savetxt(
+        os.path.join(save_dir, "p_snapshot.csv"),
+        np.column_stack([x, p_snapshots[-1, :, mid]]),
+        delimiter=",",
+    )
+    np.savetxt(
+        os.path.join(save_dir, "h_snapshot.csv"),
+        np.column_stack([x, h_snapshots[-1, :, mid]]),
+        delimiter=",",
+    )
 
     # 3. Dynamic 2D Heatmap Selection
     if mode == "impact":
@@ -151,11 +165,10 @@ if __name__ == "__main__":
 
     target_dir = setup_run_env(args)
     data_file = os.path.join(target_dir, "data.h5")
-
     if not os.path.exists(data_file):
         print(f"Error: No simulation data found at {data_file}")
         sys.exit(1)
 
     L = args.L if hasattr(args, "L") else 3.0
-
-    plot_simulation_results(data_file, target_dir)
+    scenario = args.scenario if hasattr(args, "scenario") else "impact"
+    plot_simulation_results(data_file, target_dir, mode=scenario)
