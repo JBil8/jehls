@@ -57,7 +57,6 @@ def main():
     sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
-    # ----------------- SETUP -----------------
     x = (
         jnp.linspace(-grid_cfg.L / 2, grid_cfg.L / 2, grid_cfg.N, endpoint=False)
         + grid_cfg.dx / 2

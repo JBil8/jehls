@@ -41,7 +41,7 @@ uv run python main.py \
     --scenario impact \
     --scheme inertial \
     --stokes 1000.0 \
-    --shape_type axysimmetric \
+    --shape_type axisymmetric \
     --aspect_ratio 2.0 \
     --dt 0.0005 \
     --L 4.0 \

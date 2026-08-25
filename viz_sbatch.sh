@@ -1,10 +1,11 @@
 #!/bin/bash
 #SBATCH --job-name=ehl_viz
-#SBATCH --partition=standard        # Switch to CPU partition
+#SBATCH --partition=mig24gb        # Switch to CPU partition
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8     # Extra CPUs for multi-core rendering / image processing
-#SBATCH --mem=32G              # High RAM allocation to comfortably process the 3.5GB dataset
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=10G
+#SBATCH --gpus=1
 #SBATCH --time=00:10:00
 #SBATCH --output=logs/viz_%j.out
 
@@ -18,15 +19,27 @@ export JAX_PLATFORM_NAME=cpu
 export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED="1"
 export PYTHONPATH=.
+
+
+SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # Execute Visualization Script
 # Adjust arguments to match your actual input file path and output requirements
 uv run python src/utils/viz.py \
     --scenario impact \
     --scheme inertial \
-    --stokes 3000.0 \
+    --stokes 1000.0 \
     --shape_type axisymmetric \
-    --dt 0.001 \
+    --aspect_ratio 1.0 \
+    --dt 0.0005 \
     --L 4.0 \
-    --N 2048 \
-    --n 2.0 \
-    --c 0.5 
+    --N 512 \
+    --n 4.0 \
+    --c 0.5 \
+    --NT_ini 200 \
+    --NT_total 10000 \
+    --chunk_size 10 \
+    --max_iter 50 \
+    --tolerance 1e-6 \
+    --E_star 1.570796 \
+    --mass 1.570796 \
+    --base_dir $SCRATCH_DIR/results > logs/viz.log 2>&1

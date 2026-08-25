@@ -50,9 +50,13 @@ def restrict_residual(r: jnp.ndarray) -> jnp.ndarray:
 
 @jax.jit
 def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
-    """Bilinear interpolation for the correction."""
-    N, M = e_coarse.shape
-    return jax.image.resize(e_coarse, (N * 2, M * 2), method="bilinear")
+    """
+    Piecewise constant prolongation.
+    This is the exact geometric adjoint to the 2x2 block-averaging restriction,
+    ensuring the multigrid operator remains perfectly symmetric.
+    """
+    # Duplicate each coarse cell into its 4 constituent fine cells
+    return jnp.repeat(jnp.repeat(e_coarse, 2, axis=0), 2, axis=1)
 
 
 def jacobi_smooth(
@@ -156,9 +160,6 @@ def solve_pressure(
     target_coarse_N = 32
     max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
 
-    h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
-
-    max_levels = min(6, max(1, int(math.log2(N)) - 4))
     h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
 
     def M_op(x):

@@ -76,7 +76,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
 
     # 2. Centerline Profiles
     fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
-    grid_indices = np.linspace(0, N_grids - 1, 10, dtype=int)
+    grid_indices = np.linspace(0, N_grids - 1, 50, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
