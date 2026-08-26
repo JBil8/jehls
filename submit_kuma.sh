@@ -46,12 +46,12 @@ uv run python main.py \
     --dt 0.0005 \
     --L 4.0 \
     --N 1024 \
-    --n 2.0 \
+    --n 4.0 \
     --c 0.5 \
     --NT_ini 200 \
     --NT_total 10000 \
     --chunk_size 50 \
-    --max_iter 50 \
+    --max_iter 500 \
     --tolerance 1e-7 \
     --E_star 1.570796 \
     --mass 1.570796 \

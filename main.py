@@ -210,9 +210,12 @@ def main():
 
         # Check for early exit (e.g., rebound)
         if (
-            phys_cfg.scheme == IntegrationScheme.INERTIAL
-            and float(state.V) > 0
-            and float(state.D) > 1.0
+            (
+                phys_cfg.scheme == IntegrationScheme.INERTIAL
+                and float(state.V) > 0
+                and float(state.D) > 1.0
+            )
+            or float(state.D) > 10.0  # if divergence occurs, exit early
         ):
             print(f"\nRebound detected early at t={state.t:.3f}")
             break
