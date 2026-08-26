@@ -1,0 +1,102 @@
+import argparse
+import os
+import time
+
+import jax
+import jax.numpy as jnp
+
+from config import IntegrationScheme, PhysicsConfig
+from src.physics.elasticity import precompute_elastic_kernels
+from src.solvers.linear import solve_pressure
+
+
+def run_benchmark(N: int, device_type: str, out_file: str):
+    # Force exactly maxiter iterations
+    max_iter = 50
+    tol = 1e-15
+    runs_per_size = 5
+
+    try:
+        device = jax.devices(device_type)[0]
+    except RuntimeError:
+        print(f"Error: {device_type.upper()} not found.")
+        return
+
+    # Extract thread count if on CPU
+    threads = (
+        os.environ.get("OMP_NUM_THREADS", "N/A") if device_type == "cpu" else "N/A"
+    )
+
+    with jax.default_device(device):
+        dx = 4.0 / N
+        K_fft = precompute_elastic_kernels(N, dx)
+
+        p_guess = jnp.zeros((N, N))
+        w_old = jnp.zeros((N, N))
+        h_old = jnp.ones((N, N)) * 0.1
+
+        cfg = PhysicsConfig(scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
+        solve_jit = jax.jit(solve_pressure, static_argnames=["maxiter"])
+
+        # Warm-up
+        _ = solve_jit(
+            p_guess,
+            w_old,
+            h_old,
+            -1.0,
+            K_fft,
+            0.0005,
+            dx,
+            1000.0,
+            1.570796,
+            0.0,
+            cfg,
+            tol=tol,
+            maxiter=max_iter,
+        )
+        jax.block_until_ready(_)
+
+        # Timing
+        start = time.perf_counter()
+        for _ in range(runs_per_size):
+            out = solve_jit(
+                p_guess,
+                w_old,
+                h_old,
+                -1.0,
+                K_fft,
+                0.0005,
+                dx,
+                1000.0,
+                1.570796,
+                0.0,
+                cfg,
+                tol=tol,
+                maxiter=max_iter,
+            )
+            jax.block_until_ready(out)
+        end = time.perf_counter()
+
+        avg_time = (end - start) / runs_per_size
+
+        # Log to terminal
+        print(
+            f"{device_type.upper():<5} | {N:<4}x{N:<4} | Threads: {threads:<3} | {avg_time:.4f} s"
+        )
+
+        # Append to file
+        file_exists = os.path.isfile(out_file)
+        with open(out_file, "a") as f:
+            if not file_exists:
+                f.write("Device,N,Threads,Time_s\n")
+            f.write(f"{device_type.upper()},{N},{threads},{avg_time:.6f}\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Benchmark hardware performance.")
+    parser.add_argument("--N", type=int, required=True, help="Grid size (N)")
+    parser.add_argument("--device", type=str, choices=["cpu", "gpu"], required=True)
+    parser.add_argument("--out", type=str, required=True, help="Output CSV file path")
+    args = parser.parse_args()
+
+    run_benchmark(args.N, args.device, args.out)
