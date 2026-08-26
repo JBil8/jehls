@@ -216,6 +216,8 @@ def main():
                 and float(state.D) > 1.0
             )
             or float(state.D) > 10.0  # if divergence occurs, exit early
+            or float(state.D) < -1.0
+            or jnp.isnan(state.D)
         ):
             print(f"\nRebound detected early at t={state.t:.3f}")
             break

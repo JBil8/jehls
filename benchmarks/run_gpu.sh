@@ -1,5 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=ehl_bench_gpu
+#SBATCH --partition=h100
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:1
@@ -18,5 +19,5 @@ echo "Starting GPU scaling benchmark..."
 
 # Thread counts do not apply to GPU, just loop the grid sizes
 for N in 128 256 512 1024 2048 4096; do
-    PYTHONPATH=.uv run python benchmarks/benchmark_hardware.py --N $N --device gpu --out $OUT_FILE
+    PYTHONPATH=. uv run python benchmarks/benchmark_hardware.py --N $N --device gpu --out $OUT_FILE
 done
