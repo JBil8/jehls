@@ -19,6 +19,6 @@ echo "Starting CPU scaling benchmark..."
 for N in 128 256 512 1024 2048 4096; do
     for THREADS in 1 4 8 18 36 72; do
         export OMP_NUM_THREADS=$THREADS
-        uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
+        PYTHONPATH=. uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
     done
 done
