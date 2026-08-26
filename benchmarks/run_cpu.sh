@@ -6,19 +6,20 @@
 #SBATCH --output=benchmarks/cpu_bench_%j.out
 
 OUT_FILE="benchmarks/cpu_results.csv"
-
-# Clear old results
 rm -f $OUT_FILE
 
-echo "Starting CPU scaling benchmark..."
+echo "Starting CPU scaling benchmark with taskset..."
 
 for N in 128 256 512 1024 2048 4096; do
     for THREADS in 1 4 8 18 36 72; do
         export OMP_NUM_THREADS=$THREADS
         export OPENBLAS_NUM_THREADS=$THREADS
         export MKL_NUM_THREADS=$THREADS
-        export XLA_FLAGS="--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=$THREADS"
-
-        PYTHONPATH=. uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
+        
+        # Define core range: e.g., THREADS=4 -> cores 0-3
+        CORE_MAX=$((THREADS - 1))
+        CORE_MASK="0-${CORE_MAX}"
+        
+        PYTHONPATH=. taskset -c $CORE_MASK uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
     done
 done
