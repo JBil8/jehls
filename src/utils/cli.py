@@ -14,6 +14,66 @@ from config import (
 )
 
 
+def generate_context_aware_hash(args) -> str:
+    """
+    Builds a hash using only the parameters that physically affect the current run.
+    """
+    # Universal parameters (always active)
+    hash_dict = {
+        "N": args.N,
+        "L": args.L,
+        "dt": args.dt,
+        "stokes": args.stokes,
+        "E_star": args.E_star,
+        "scheme": args.scheme,
+        "scenario": args.scenario,
+        "shape_type": args.shape_type,
+    }
+
+    # Base shape dependencies
+    hash_dict["n"] = getattr(args, "n", 2.0)
+    hash_dict["c"] = getattr(args, "c", 0.5)
+
+    if args.shape_type == "ellipsoid":
+        hash_dict["aspect_ratio"] = getattr(args, "aspect_ratio", 1.0)
+    elif args.shape_type == "lobe":
+        hash_dict["n_lobs"] = getattr(args, "n_lobs", 3)
+        hash_dict["A_lobs"] = getattr(args, "A_lobs", 0.1)
+
+    # Scheme dependencies
+    if args.scheme == "prescribed":
+        hash_dict["prescribed_v"] = args.prescribed_v
+    elif args.scheme == "inertial":
+        hash_dict["mass"] = args.mass
+        hash_dict["target_load"] = args.target_load
+    elif args.scheme == "load_control":
+        hash_dict["target_load"] = args.target_load
+
+    # Scenario dependencies
+    if args.scenario == "adhesion":
+        hash_dict["initial_gap"] = getattr(args, "initial_gap", 0.1)
+
+    if args.scenario in ("tribology", "steady_sliding", "impact"):
+        hash_dict["beta_sliding"] = args.beta_sliding
+
+    if args.scenario == "leidenfrost":
+        hash_dict["thermal_factor"] = args.thermal_factor
+        hash_dict["beta_sliding"] = args.beta_sliding  # Assuming it still slides
+
+    # Shape/Pattern dependencies
+    if getattr(args, "add_roughness", False):
+        hash_dict["roughness_amp"] = args.roughness_amp
+
+    if getattr(args, "pattern_enable", False):
+        hash_dict["pattern_type"] = args.pattern_type
+        hash_dict["pattern_amp"] = args.pattern_amp
+        hash_dict["pattern_width"] = args.pattern_width
+
+    # Serialize deterministically and hash
+    encoded_params = json.dumps(hash_dict, sort_keys=True).encode("utf-8")
+    return hashlib.md5(encoded_params).hexdigest()[:8]
+
+
 def _add_dataclass_args(parser: argparse.ArgumentParser, config_class):
     """Dynamically adds arguments to the parser based on a dataclass scheme."""
     group = parser.add_argument_group(config_class.__name__)
@@ -87,52 +147,10 @@ def build_config(args, config_class):
 
 
 def setup_run_env(args) -> str:
-    """Builds a unique hierarchical output directory using a config hash."""
+    """Builds a unique hierarchical output directory using a context-aware config hash."""
 
-    # Exclude execution and IO parameters that do not alter
-    #  the physical or spatial state
-    excluded_keys = {
-        "NT_ini",
-        "NT_total",
-        "chunk_size",
-        "max_iter",
-        "grid_save_interval",
-        "base_dir",
-        "profile",
-        "profile_dir",
-        "scenario",
-    }
-
-    filtered_config = {}
-
-    # Dynamically scan all configuration dataclasses
-    for config_class in [
-        GridConfig,
-        PhysicsConfig,
-        ShapeConfig,
-        PatternConfig,
-        SimulationConfig,
-    ]:
-        for f in fields(config_class):
-            if f.name in excluded_keys:
-                continue
-
-            if hasattr(args, f.name):
-                val = getattr(args, f.name)
-
-                # Argparse stores Enums as strings; extract the default value for comparison
-                default_val = (
-                    f.default.value if isinstance(f.default, Enum) else f.default
-                )
-
-                # If a new parameter is added to config.py with a default value, old commands
-                # will implicitly use it, exclude it, and yield the exact same hash as before.
-                if val != default_val:
-                    filtered_config[f.name] = val
-
-    # Generate a 6-character hash of the active configuration
-    config_str = json.dumps(filtered_config, sort_keys=True)
-    short_hash = hashlib.md5(config_str.encode("utf-8")).hexdigest()[:6]
+    # Generate the 6-character hash using the strict physical context
+    short_hash = generate_context_aware_hash(args)[:6]
 
     # Construct a safe, bounded path
     folder_name = f"run_{short_hash}"

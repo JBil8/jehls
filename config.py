@@ -54,9 +54,10 @@ class PhysicsConfig:
     stokes: float = 1000.0
     E_star: float = 1.0
     mass: float = 1.0
-    target_load: float = 0.0
-    beta_sliding: float = 0.0
-    thermal_factor: float = 0.0
+    target_load: float = 0.0  # for load control and inertial schemes
+    beta_sliding: float = 0.0  # for tribology and steady sliding scenarios
+    thermal_factor: float = 0.0  # for leidenfrost scenario
+    prescribed_v: float = 0.0  # for prescribed kinematics scheme
 
     @property
     def lambda_lub(self) -> float:
@@ -71,6 +72,7 @@ class PhysicsConfig:
             self.target_load,
             self.beta_sliding,
             self.thermal_factor,
+            self.prescribed_v,
         )
         # Static: integration scheme
         aux_data = (self.scheme,)
@@ -79,7 +81,15 @@ class PhysicsConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         (scheme,) = aux_data
-        stokes, E_star, mass, target_load, beta_sliding, thermal_factor = children
+        (
+            stokes,
+            E_star,
+            mass,
+            target_load,
+            beta_sliding,
+            thermal_factor,
+            prescribed_v,
+        ) = children
         return cls(
             scheme=scheme,
             stokes=stokes,
@@ -88,6 +98,7 @@ class PhysicsConfig:
             target_load=target_load,
             beta_sliding=beta_sliding,
             thermal_factor=thermal_factor,
+            prescribed_v=prescribed_v,
         )
 
 
@@ -175,12 +186,16 @@ class SimulationConfig:
     max_iter: int = 50
     tolerance: float = 1e-6
     grid_save_interval: int = 1
+    initial_gap: float = 0.1
 
     def tree_flatten(self):
-        # Dynamic: time steps and tolerance
-        children = (self.dt, self.tolerance)
-        # Static: loop bounds and iteration counts
+        # Dynamic
+        children = self.initial_gap
+
+        # Static: Loop bounds, iteration counts, and integer flags
         aux_data = (
+            self.dt,
+            self.tolerance,
             self.NT_ini,
             self.NT_total,
             self.chunk_size,
@@ -191,8 +206,11 @@ class SimulationConfig:
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        NT_ini, NT_total, chunk_size, max_iter, grid_save_interval = aux_data
-        dt, tolerance = children
+        NT_ini, NT_total, chunk_size, max_iter, grid_save_interval, dt, tolerance = (
+            aux_data
+        )
+        (initial_gap,) = children
+
         return cls(
             NT_ini=NT_ini,
             NT_total=NT_total,
@@ -201,4 +219,5 @@ class SimulationConfig:
             dt=dt,
             tolerance=tolerance,
             grid_save_interval=grid_save_interval,
+            initial_gap=initial_gap,
         )

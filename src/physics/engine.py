@@ -63,9 +63,7 @@ def make_chunk_step(
             net_force = Force - phys_cfg.target_load
             V_new = state.V + (net_force / phys_cfg.mass) * sim_cfg.dt
         elif phys_cfg.scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
-            V_new = (
-                0.0  # Remains constant at initialization value, need to improve this
-            )
+            V_new = phys_cfg.prescribed_v
 
         D_new = state.D + V_new * sim_cfg.dt
         h_new = D_new + current_rigid_shape + w_new

@@ -12,18 +12,18 @@ echo "Starting CPU scaling benchmark with taskset and XLA limits..."
 
 for N in 512 1024 2048 4096; do
     for THREADS in 1 4 8 18 36 72; do
+        export JAX_PLATFORMS=cpu
         export OMP_NUM_THREADS=$THREADS
         export OPENBLAS_NUM_THREADS=$THREADS
         export MKL_NUM_THREADS=$THREADS
         
-        # Strictly limit JAX's internal thread pool size
-        export XLA_FLAGS="--xla_cpu_multi_thread_eigen=true --intra_op_parallelism_threads=$THREADS"
+        # Keep only the base Eigen flag
+        export XLA_FLAGS="--xla_cpu_multi_thread_eigen=true"
         
         # Define core range: e.g., THREADS=4 -> cores 0-3
         CORE_MAX=$((THREADS - 1))
         CORE_MASK="0-${CORE_MAX}"
         
-        # Physically pin the restricted thread pool to the specific cores
         PYTHONPATH=. taskset -c $CORE_MASK uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
     done
 done

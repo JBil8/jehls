@@ -24,7 +24,7 @@ def get_initialization_arrays(
         V_ini = -1.0 + Time_ini / t1
 
     elif scenario in ("tribology", "leidenfrost"):
-        D_start = 0.1 + safety_buffer
+        D_start = sim_cfg.init_gap + safety_buffer
         D_ini = jnp.full_like(Time_ini, D_start)
         V_ini = jnp.zeros_like(Time_ini)
 

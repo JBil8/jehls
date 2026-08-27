@@ -202,4 +202,14 @@ def solve_pressure(
             jnp.linalg.norm(b) + 1e-15
         )  # small epsilon to avoid division by zero
 
+    def warn_divergence(res):
+        jax.debug.print("WARNING: Pressure solver diverged: residual = {res}", res=res)
+
+    jax.lax.cond(
+        final_residual > tol,
+        lambda _: warn_divergence(final_residual),
+        lambda _: None,
+        operand=None,
+    )
+
     return p_new, V_new, final_residual

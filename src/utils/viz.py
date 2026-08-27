@@ -76,7 +76,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
 
     # 2. Centerline Profiles
     fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
-    grid_indices = np.linspace(0, N_grids - 1, 50, dtype=int)
+    grid_indices = np.linspace(0, N_grids - 1, 30, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
@@ -94,8 +94,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     axs2[1].set_ylabel("Fluid Pressure ($p$)")
     axs2[1].grid(True)
 
-    axs2[0].set_xlim([-1.5, 1.5])
-    axs2[0].set_ylim([0, 0.5])
+    # axs2[0].set_xlim([-1.5, 1.5])
+    if mode != "adhesion":
+        axs2[0].set_xlim([-1.5, 1.5])
+        axs2[1].set_xlim([-1.5, 1.5])
+        axs2[0].set_ylim([0, 0.5])
+    else:
+        axs2[0].set_ylim([0, 5.0])
 
     fig2.suptitle(f"Centerline Evolution ({mode.capitalize()} Mode)")
     plt.tight_layout()
