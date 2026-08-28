@@ -185,8 +185,8 @@ class SimulationConfig:
     chunk_size: int = 20
     max_iter: int = 50
     tolerance: float = 1e-6
-    grid_save_interval: int = 1
-    initial_gap: float = 0.1
+    grid_save_interval: int = 5
+    initial_gap: float = 1.0
 
     def tree_flatten(self):
         # Dynamic

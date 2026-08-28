@@ -36,7 +36,7 @@ export PYTHONUNBUFFERED=1
 
 SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 
-# 5. Execute Simulation
+# Execute Simulation
 uv run python main.py \
     --scenario impact \
     --scheme inertial \

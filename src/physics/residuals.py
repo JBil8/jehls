@@ -38,6 +38,6 @@ def build_rhs(
     couette = compute_couette_term(h_old, dx, cfg.beta_sliding)
     rhs -= dt * couette
 
-    rhs -= dt * cfg.thermal_factor / h_old
+    rhs += dt * cfg.stokes * cfg.thermal_factor / h_old
 
     return rhs
