@@ -20,11 +20,13 @@ def get_initialization_arrays(
         Beta_ini = phys_cfg.beta_sliding * (1.0 - Time_ini / t1)
 
         Load_ini = jnp.zeros_like(Time_ini)
-        D_ini = (1.0 + safety_buffer) - (Time_ini - (Time_ini**2) / (2.0 * t1))
+        D_ini = (sim_cfg.initial_gap + safety_buffer) - (
+            Time_ini - (Time_ini**2) / (2.0 * t1)
+        )
         V_ini = -1.0 + Time_ini / t1
 
     elif scenario in ("tribology", "leidenfrost"):
-        D_start = sim_cfg.init_gap + safety_buffer
+        D_start = sim_cfg.initial_gap + safety_buffer
         D_ini = jnp.full_like(Time_ini, D_start)
         V_ini = jnp.zeros_like(Time_ini)
 
@@ -46,13 +48,13 @@ def get_initialization_arrays(
         Load_ini = jnp.zeros_like(Time_ini)
 
         # Start at a steady gap to allow fluid and elastic fields to equilibrate before pulling
-        D_start = 0.1 + safety_buffer
+        D_start = sim_cfg.initial_gap + safety_buffer
         D_ini = jnp.full_like(Time_ini, D_start)
         V_ini = jnp.zeros_like(Time_ini)
 
     elif scenario == "steady_sliding":
         # Wu's steady-state indentation parameter (h0/h_infty = -0.1)
-        D_start = 0.1 + safety_buffer
+        D_start = sim_cfg.initial_gap + safety_buffer
         D_target = -1.0  # Target indentation
 
         # Ramp vertical position downward so pressure builds elastic deflection
