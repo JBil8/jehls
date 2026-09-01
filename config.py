@@ -21,6 +21,7 @@ class PatternType(Enum):
     NONE = "none"
     GAUSSIAN_DEFECT = "gaussian_defect"
     WAVY_RIDGE = "wavy_ridge"
+    CHEVRON = "chevron"
 
 
 @register_pytree_node_class
@@ -147,6 +148,7 @@ class PatternConfig:
     wavelength: float = 0.2
     start_x: float = -1.5
     phase_shift: float = 0.0
+    angle: float = 0.0  # for chevron pattern
 
     def tree_flatten(self):
         # Dynamic: pattern dimensions
@@ -156,6 +158,7 @@ class PatternConfig:
             self.wavelength,
             self.start_x,
             self.phase_shift,
+            self.angle,
         )
         # Static: enable flag and pattern type
         aux_data = (self.enable, self.pattern_type)
@@ -164,7 +167,7 @@ class PatternConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         enable, pattern_type = aux_data
-        amplitude, width, wavelength, start_x, phase_shift = children
+        amplitude, width, wavelength, start_x, phase_shift, angle = children
         return cls(
             enable=enable,
             pattern_type=pattern_type,
@@ -173,16 +176,17 @@ class PatternConfig:
             wavelength=wavelength,
             start_x=start_x,
             phase_shift=phase_shift,
+            angle=angle,
         )
 
 
 @register_pytree_node_class
 @dataclass(frozen=True, eq=False)
 class SimulationConfig:
-    dt: float = 1e-3
+    dt: float = 1e-2
     NT_ini: int = 100
-    NT_total: int = 10000
-    chunk_size: int = 20
+    NT_total: int = 1000
+    chunk_size: int = 30
     max_iter: int = 50
     tolerance: float = 1e-6
     grid_save_interval: int = 5

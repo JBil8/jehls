@@ -63,9 +63,20 @@ def compute_dynamic_shape(
 
     elif cfg.pattern_type == PatternType.WAVY_RIDGE:
         k = 2.0 * jnp.pi / cfg.wavelength
-        wave = cfg.amplitude * 0.5 * (1.0 - jnp.cos(k * x_local))
+        wave = cfg.amplitude * 0.5 * (1.0 - jnp.cos(k * x_local + cfg.phase_shift))
         pattern = jnp.where(x_local > 0, wave, 0.0)
 
+    elif cfg.pattern_type == PatternType.CHEVRON:
+        k = 2.0 * jnp.pi / cfg.wavelength
+        # Add a small regularization parameter (e.g., eps = 0.01) to round the tip
+        eps = 0.01
+        y_smoothed = jnp.sqrt(Y**2 + eps**2)
+
+        arg = (
+            k * (x_local * jnp.cos(cfg.angle) + y_smoothed * jnp.sin(cfg.angle))
+            + cfg.phase_shift
+        )
+        pattern = cfg.amplitude * 0.5 * (1.0 - jnp.cos(arg))
     else:
         pattern = jnp.zeros_like(X)
 
