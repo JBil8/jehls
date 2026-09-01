@@ -95,12 +95,12 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     axs2[1].grid(True)
 
     # axs2[0].set_xlim([-1.5, 1.5])
-    if mode != "adhesion":
+    if mode != "adhesion" and mode != "leidenfrost":
         axs2[0].set_xlim([-1.5, 1.5])
         axs2[1].set_xlim([-1.5, 1.5])
         axs2[0].set_ylim([0, 0.5])
     else:
-        axs2[0].set_ylim([0, 5.0])
+        axs2[0].set_ylim([0, 1.0])
 
     fig2.suptitle(f"Centerline Evolution ({mode.capitalize()} Mode)")
     plt.tight_layout()

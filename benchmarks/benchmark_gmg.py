@@ -1,0 +1,148 @@
+import csv
+import math
+import time
+from functools import partial
+
+import jax
+import jax.numpy as jnp
+
+from config import IntegrationScheme, PhysicsConfig
+from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.lubrication import build_conductivity_hierarchy
+from src.physics.residuals import apply_linear_operator, build_rhs
+from src.solvers.krylov_diagnostics import bicgstab_diag
+from src.solvers.linear import v_cycle
+
+jax.config.update("jax_enable_x64", True)
+
+
+@partial(jax.jit, static_argnames=["maxiter", "use_gmg"])
+def solve_pressure_benchmark(
+    p_guess: jnp.ndarray,
+    w_old: jnp.ndarray,
+    h_old: jnp.ndarray,
+    V_guess: float,
+    K_fft: jnp.ndarray,
+    dt: float,
+    dx: float,
+    stokes: float,
+    E_star: float,
+    cfg: PhysicsConfig,
+    use_gmg: bool,
+    tol: float = 1e-6,
+    maxiter: int = 1000,
+):
+    N = p_guess.shape[0]
+
+    def A_op(p):
+        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
+
+    if use_gmg:
+        target_coarse_N = 32
+        max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
+        h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+
+        def M_op(x):
+            return v_cycle(
+                x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
+            )
+    else:
+        M_op = None
+
+    b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
+
+    p_new, info = bicgstab_diag(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+    return p_new, info
+
+
+def run_benchmark(num_runs=3):
+    grid_sizes = [128, 256, 512, 1024, 2048, 4096]
+
+    dt = 0.005
+    stokes = 100.0
+    E_star = 1e4
+    V_guess = -1.0
+    cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL)
+
+    with open("gmg_scaling_benchmark.csv", "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            ["N", "Preconditioner", "Avg_Time_s", "Iterations", "Residual", "Converged"]
+        )
+
+        for N in grid_sizes:
+            L = 4.0
+            dx = L / N
+            x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+            X, Y = jnp.meshgrid(x, x, indexing="ij")
+
+            h_old = 0.05 + 0.5 * (X**2 + Y**2)
+            w_old = jnp.zeros_like(h_old)
+            p_guess = jnp.zeros_like(h_old)
+
+            K_fft = precompute_elastic_kernels(N, dx)
+
+            for use_gmg in [False, True]:
+                mode = "GMG Preconditioned" if use_gmg else "Unconditioned"
+
+                # Warm-up (Force JIT compilation)
+                t0_jit = time.time()
+                _p, _info = solve_pressure_benchmark(
+                    p_guess,
+                    w_old,
+                    h_old,
+                    V_guess,
+                    K_fft,
+                    dt,
+                    dx,
+                    stokes,
+                    E_star,
+                    cfg,
+                    use_gmg,
+                )
+                jax.block_until_ready(_p)
+                print(f"JIT Compilation Time: {time.time() - t0_jit:.2f}s")
+
+                # Break early if unconditioned solver fails hard at large N
+                if not use_gmg and not _info["converged"] and N >= 512:
+                    print(
+                        "Skipping timing runs: Solver failed to converge during warmup."
+                    )
+                    continue
+
+                # Timed Execution Loop
+                total_time = 0.0
+                for i in range(num_runs):
+                    t0_run = time.time()
+                    p_new, info = solve_pressure_benchmark(
+                        p_guess,
+                        w_old,
+                        h_old,
+                        V_guess,
+                        K_fft,
+                        dt,
+                        dx,
+                        stokes,
+                        E_star,
+                        cfg,
+                        use_gmg,
+                    )
+                    jax.block_until_ready(p_new)
+                    total_time += time.time() - t0_run
+
+                avg_time = total_time / num_runs
+
+                writer.writerow(
+                    [
+                        N,
+                        "GMG" if use_gmg else "None",
+                        f"{avg_time:.4f}",
+                        info["iterations"],
+                        f"{info['rel_residual']:.2e}",
+                        info["converged"],
+                    ]
+                )
+
+
+if __name__ == "__main__":
+    run_benchmark()
