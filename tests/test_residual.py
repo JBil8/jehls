@@ -23,7 +23,6 @@ def test_operator_linearity(N):
     dx = L / N
     dt = 1e-3
     stokes = 1000.0
-    E_star = 1.0
 
     # Grid
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
@@ -45,11 +44,11 @@ def test_operator_linearity(N):
 
     # Evaluate L(a*p1 + b*p2)
     p_combo = alpha * p1 + beta * p2
-    L_combo = apply_linear_operator(p_combo, h_old, K_fft, dt, dx, stokes, E_star)
+    L_combo = apply_linear_operator(p_combo, h_old, K_fft, dt, dx, stokes)
 
     # Evaluate a*L(p1) + b*L(p2)
-    L_p1 = apply_linear_operator(p1, h_old, K_fft, dt, dx, stokes, E_star)
-    L_p2 = apply_linear_operator(p2, h_old, K_fft, dt, dx, stokes, E_star)
+    L_p1 = apply_linear_operator(p1, h_old, K_fft, dt, dx, stokes)
+    L_p2 = apply_linear_operator(p2, h_old, K_fft, dt, dx, stokes)
     combo_L = alpha * L_p1 + beta * L_p2
 
     # Compare

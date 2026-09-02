@@ -13,7 +13,7 @@ from src.solvers.linear import solve_pressure
 def run_benchmark(N: int, device_type: str, out_file: str):
     # Force exactly maxiter iterations
     max_iter = 50
-    tol = 1e-15
+    tol = 1e-32
     runs_per_size = 5
 
     try:
@@ -48,7 +48,6 @@ def run_benchmark(N: int, device_type: str, out_file: str):
             0.0005,
             dx,
             1000.0,
-            1.570796,
             0.0,
             cfg,
             tol=tol,
@@ -68,7 +67,6 @@ def run_benchmark(N: int, device_type: str, out_file: str):
                 0.0005,
                 dx,
                 1000.0,
-                1.570796,
                 0.0,
                 cfg,
                 tol=tol,

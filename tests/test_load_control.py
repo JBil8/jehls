@@ -25,7 +25,6 @@ def test_augmented_solver_consistency():
     cfg_kinematic = PhysicsConfig(
         scheme=IntegrationScheme.INERTIAL,
         stokes=100.0,
-        E_star=1.0,
         beta_sliding=0.0,
     )
 
@@ -42,7 +41,6 @@ def test_augmented_solver_consistency():
         0.1,
         dx,
         cfg_kinematic.stokes,
-        cfg_kinematic.E_star,
         0.0,
         cfg_kinematic,
     )
@@ -56,7 +54,6 @@ def test_augmented_solver_consistency():
     cfg_load = PhysicsConfig(
         scheme=IntegrationScheme.LOAD_CONTROL,
         stokes=100.0,
-        E_star=1.0,
         beta_sliding=0.0,
     )
 
@@ -74,7 +71,6 @@ def test_augmented_solver_consistency():
         0.1,
         dx,
         cfg_load.stokes,
-        cfg_load.E_star,
         target_load,
         cfg_load,
     )

@@ -12,15 +12,15 @@ def generate_base_shape(
 ) -> jnp.ndarray:
     if cfg.shape_type == ShapeType.AXISYMMETRIC:
         R = jnp.sqrt(X**2 + Y**2)
-        return cfg.c * (R**cfg.n)
+        return 0.5 * (R**cfg.n)
     elif cfg.shape_type == ShapeType.ELLIPSOID:
         R = jnp.sqrt((X / cfg.aspect_ratio) ** 2 + Y**2)
-        return cfg.c * (R**cfg.n)
+        return 0.5 * (R**cfg.n)
     elif cfg.shape_type == ShapeType.LOBE:
         theta = jnp.arctan2(Y, X)
         R = jnp.sqrt(X**2 + Y**2)
         R_mod = R * (1.0 + cfg.A_lobs * jnp.cos(cfg.n_lobs * theta))
-        return cfg.c * (R_mod**cfg.n)
+        return 0.5 * (R_mod**cfg.n)
     elif cfg.shape_type == ShapeType.FLAT:
         return jnp.zeros_like(X)
     else:

@@ -14,9 +14,8 @@ def apply_linear_operator(
     dt: float,
     dx: float,
     stokes: float,
-    E_star: float,
 ) -> jnp.ndarray:
-    w_p = compute_deformation(p, K_fft, E_star)
+    w_p = compute_deformation(p, K_fft)
     div_p = reynolds_divergence(p, h_old, dx)
     return w_p - dt * stokes * div_p
 

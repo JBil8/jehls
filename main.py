@@ -108,7 +108,6 @@ def main():
             dt=sim_cfg.dt,
             dx=grid_cfg.dx,
             stokes=phys_cfg.stokes,
-            E_star=phys_cfg.E_star,
             target_load=current_load,
             cfg=phys_cfg,
             tol=sim_cfg.tolerance,
@@ -116,7 +115,7 @@ def main():
         )
 
         # p_new = jnp.maximum(p_new, 0.0)  # Cavitation
-        w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
+        w_new = compute_deformation(p_new, K_fft)
 
         is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
         current_V = V_sol if is_load_control else V_ini[i + 1]

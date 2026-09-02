@@ -12,9 +12,9 @@ from src.physics.residuals import apply_linear_operator, build_rhs
 
 @jax.jit
 def compute_jacobi_preconditioner(
-    h_old: jnp.ndarray, dt: float, dx: float, stokes: float, E_star: float
+    h_old: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
-    K_00 = (4.0 * dx / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
+    K_00 = (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
     reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
     return K_00 + reynolds_diag
 
@@ -88,7 +88,6 @@ def v_cycle(
     dt: float,
     dx_fine: float,
     stokes: float,
-    E_star: float,
     level: int = 0,
     max_levels: int = 4,
 ) -> jnp.ndarray:
@@ -98,7 +97,7 @@ def v_cycle(
     """
     dx_l = dx_fine * (2**level)
     h3_l = h3_hierarchy[level]
-    K_00_l = (4.0 * dx_l / (jnp.pi * E_star)) * jnp.log(1.0 + jnp.sqrt(2.0))
+    K_00_l = (8.0 * dx_l / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
     if level == max_levels - 1:
         # Coarsest grid exact solve (heavily smoothed)
@@ -121,7 +120,7 @@ def v_cycle(
 
     # Recursive Coarse Solve
     e_coarse = v_cycle(
-        res_coarse, h3_hierarchy, dt, dx_fine, stokes, E_star, level + 1, max_levels
+        res_coarse, h3_hierarchy, dt, dx_fine, stokes, level + 1, max_levels
     )
 
     # Prolongate
@@ -145,7 +144,6 @@ def solve_pressure(
     dt: float,
     dx: float,
     stokes: float,
-    E_star: float,
     target_load: float,
     cfg: PhysicsConfig,
     tol: float = 1e-6,
@@ -154,7 +152,7 @@ def solve_pressure(
     N = p_guess.shape[0]
 
     def A_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
+        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes)
 
     # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
     target_coarse_N = 32
@@ -163,9 +161,7 @@ def solve_pressure(
     h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
 
     def M_op(x):
-        return v_cycle(
-            x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
-        )
+        return v_cycle(x, h3_hierarchy, dt, dx, stokes, level=0, max_levels=max_levels)
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 

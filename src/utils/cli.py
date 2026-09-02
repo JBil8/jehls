@@ -24,7 +24,6 @@ def generate_context_aware_hash(args) -> str:
         "L": args.L,
         "dt": args.dt,
         "stokes": args.stokes,
-        "E_star": args.E_star,
         "scheme": args.scheme,
         "scenario": args.scenario,
         "shape_type": args.shape_type,
@@ -32,7 +31,6 @@ def generate_context_aware_hash(args) -> str:
 
     # Base shape dependencies
     hash_dict["n"] = getattr(args, "n", 2.0)
-    hash_dict["c"] = getattr(args, "c", 0.5)
 
     if args.shape_type == "ellipsoid":
         hash_dict["aspect_ratio"] = getattr(args, "aspect_ratio", 1.0)

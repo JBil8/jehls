@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
 
-import jax.numpy as jnp
 from jax.tree_util import register_pytree_node_class
 
 
@@ -54,8 +53,7 @@ class GridConfig:
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
     stokes: float = 1000.0
-    E_star: float = jnp.pi / 2
-    mass: float = jnp.pi / 2
+    mass: float = 1.0  # for inertial scheme, need to adjust for others
     target_load: float = 0.0  # for load control and inertial schemes (should be 2 * pi / 3 for a Hertzian contact)
     beta_sliding: float = 0.0  # for tribology and steady sliding scenarios
     thermal_factor: float = 0.0  # for leidenfrost scenario
@@ -69,7 +67,6 @@ class PhysicsConfig:
         # Dynamic: physics parameters
         children = (
             self.stokes,
-            self.E_star,
             self.mass,
             self.target_load,
             self.beta_sliding,
@@ -85,7 +82,6 @@ class PhysicsConfig:
         (scheme,) = aux_data
         (
             stokes,
-            E_star,
             mass,
             target_load,
             beta_sliding,
@@ -95,7 +91,6 @@ class PhysicsConfig:
         return cls(
             scheme=scheme,
             stokes=stokes,
-            E_star=E_star,
             mass=mass,
             target_load=target_load,
             beta_sliding=beta_sliding,
@@ -107,7 +102,6 @@ class PhysicsConfig:
 @register_pytree_node_class
 @dataclass(frozen=True, eq=False)
 class ShapeConfig:
-    c: float = 0.5
     n: float = 2.0
     shape_type: ShapeType = ShapeType.AXISYMMETRIC
     aspect_ratio: float = 1.0
@@ -118,7 +112,7 @@ class ShapeConfig:
 
     def tree_flatten(self):
         # Dynamic: geometric coefficients
-        children = (self.c, self.n, self.aspect_ratio, self.A_lobs, self.roughness_amp)
+        children = (self.n, self.aspect_ratio, self.A_lobs, self.roughness_amp)
         # Static: shape type, lobe count, boolean flags
         aux_data = (self.shape_type, self.n_lobs, self.add_roughness)
         return (children, aux_data)
@@ -126,12 +120,11 @@ class ShapeConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         shape_type, n_lobs, add_roughness = aux_data
-        c, n, aspect_ratio, A_lobs, roughness_amp = children
+        n, aspect_ratio, A_lobs, roughness_amp = children
         return cls(
             shape_type=shape_type,
             n_lobs=n_lobs,
             add_roughness=add_roughness,
-            c=c,
             n=n,
             aspect_ratio=aspect_ratio,
             A_lobs=A_lobs,

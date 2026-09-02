@@ -1,14 +1,17 @@
+import jax
 import jax.numpy as jnp
 import jax.scipy.sparse.linalg as jsp_linalg
 import numpy as np
-import jax
-
 
 from src.physics.elasticity import precompute_elastic_kernels
-from src.physics.residuals import apply_linear_operator
-
 from src.physics.lubrication import restrict_conductivity
-from src.solvers.linear import restrict_residual, prolongate_correction, v_cycle, compute_jacobi_preconditioner
+from src.physics.residuals import apply_linear_operator
+from src.solvers.linear import (
+    compute_jacobi_preconditioner,
+    prolongate_correction,
+    restrict_residual,
+    v_cycle,
+)
 
 
 def test_harmonic_mean_restriction():
@@ -18,13 +21,13 @@ def test_harmonic_mean_restriction():
     # 1/h3 = (1 + 0.01 + 0.01 + 0.01) = 1.03
     # HM = 4 / 1.03 = 3.883495
     h3_fine = np.full((4, 4), 100.0)
-    h3_fine[0, 0] = 1.0 
-    
+    h3_fine[0, 0] = 1.0
+
     # Block 2 (bottom-right) is uniform: h3 = 10.0
     h3_fine[2:, 2:] = 10.0
-    
+
     h3_coarse = restrict_conductivity(jnp.array(h3_fine))
-    
+
     assert h3_coarse.shape == (2, 2)
     np.testing.assert_allclose(h3_coarse[0, 0], 3.883495, rtol=1e-5)
     np.testing.assert_allclose(h3_coarse[1, 1], 10.0, rtol=1e-5)
@@ -33,9 +36,9 @@ def test_harmonic_mean_restriction():
 def test_residual_restriction():
     r_fine = np.ones((4, 4))
     r_fine[0:2, 0:2] = 5.0
-    
+
     r_coarse = restrict_residual(jnp.array(r_fine))
-    
+
     assert r_coarse.shape == (2, 2)
     np.testing.assert_allclose(r_coarse[0, 0], 5.0)
     np.testing.assert_allclose(r_coarse[1, 1], 1.0)
@@ -51,23 +54,22 @@ def test_v_cycle_execution():
     N = 64
     r = jnp.ones((N, N))
     h = jnp.ones((N, N)) * 2.0
-    
+
     # Build 3-level hierarchy: 64, 32, 16
     h3_fine = h**3
     h3_1 = restrict_conductivity(h3_fine)
     h3_2 = restrict_conductivity(h3_1)
     hierarchy = (h3_fine, h3_1, h3_2)
-    
+
     dt = 1e-3
     dx = 1.0 / N
     stokes = 1.0
-    E_star = 1e9
-    
+
     # Execute the unrolled JAX function
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
-        r, hierarchy, dt, dx, stokes, E_star, level=0, max_levels=3
+        r, hierarchy, dt, dx, stokes, level=0, max_levels=3
     )
-    
+
     assert e_out.shape == (N, N)
     assert not jnp.isnan(e_out).any()
 
@@ -83,28 +85,26 @@ def test_preconditioner_efficiency():
     # Physics & Geometry
     dt = 0.001
     St = 1000.0
-    E_star = 1.0
     V = -1.0
     D = 0.1
-    c = 0.5
     alpha = 0.5  # Axisymmetric
 
     K_fft = precompute_elastic_kernels(N, dx)
 
     # The True Physical Gap and Pressure
     R = jnp.sqrt(X**2 + (alpha * Y) ** 2)
-    h_old = D + c * (R**2)
+    h_old = D + 0.5 * (R**2)
 
     # The exact analytical closed-form solution for rigid squeeze
-    p_exact = -V / (4.0 * c * St * (1.0 + alpha**2) * (h_old**2))
+    p_exact = -V / (4.0 * 0.5 * St * (1.0 + alpha**2) * (h_old**2))
 
     # Construct Operators
     def lin_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, St, E_star)
+        return apply_linear_operator(p, h_old, K_fft, dt, dx, St)
 
     b_true = lin_op(p_exact)
 
-    M_diag = compute_jacobi_preconditioner(h_old, dt, dx, St, E_star)
+    M_diag = compute_jacobi_preconditioner(h_old, dt, dx, St)
     M_inv = lambda x: x / M_diag
 
     # Iteration Starvation

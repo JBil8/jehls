@@ -23,11 +23,10 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     # Store the FFT
     return jnp.fft.fft2(K_spatial)
 
+
 @named_scope("compute_deformation")
 @jit
-def compute_deformation(
-    p: jnp.ndarray, K_fft: jnp.ndarray, E_star: float
-) -> jnp.ndarray:
+def compute_deformation(p: jnp.ndarray, K_fft: jnp.ndarray) -> jnp.ndarray:
     """
     Computes elastic deformation via zero-padded convolution.
     """
@@ -39,7 +38,7 @@ def compute_deformation(
     # Convolution theorem
     w_pad = jnp.fft.ifft2(jnp.fft.fft2(p_pad) * K_fft)
 
-    # Extract the physical N x N domain and scale by 1 / (pi * E_star)
-    w = jnp.real(w_pad[:N, :N]) / (jnp.pi * E_star)
+    # Extract the physical N x N domain
+    w = jnp.real(w_pad[:N, :N]) * (2.0 / jnp.pi**2)
 
     return w

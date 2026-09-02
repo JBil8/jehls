@@ -26,7 +26,6 @@ def solve_pressure_benchmark(
     dt: float,
     dx: float,
     stokes: float,
-    E_star: float,
     cfg: PhysicsConfig,
     use_gmg: bool,
     tol: float = 1e-6,
@@ -35,7 +34,7 @@ def solve_pressure_benchmark(
     N = p_guess.shape[0]
 
     def A_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes, E_star)
+        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes)
 
     if use_gmg:
         target_coarse_N = 32
@@ -44,7 +43,7 @@ def solve_pressure_benchmark(
 
         def M_op(x):
             return v_cycle(
-                x, h3_hierarchy, dt, dx, stokes, E_star, level=0, max_levels=max_levels
+                x, h3_hierarchy, dt, dx, stokes, level=0, max_levels=max_levels
             )
     else:
         M_op = None
@@ -60,7 +59,6 @@ def run_benchmark(num_runs=3):
 
     dt = 0.005
     stokes = 100.0
-    E_star = 1e4
     V_guess = -1.0
     cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL)
 
@@ -96,7 +94,6 @@ def run_benchmark(num_runs=3):
                     dt,
                     dx,
                     stokes,
-                    E_star,
                     cfg,
                     use_gmg,
                 )
@@ -123,7 +120,6 @@ def run_benchmark(num_runs=3):
                         dt,
                         dx,
                         stokes,
-                        E_star,
                         cfg,
                         use_gmg,
                     )

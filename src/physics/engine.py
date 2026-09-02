@@ -42,7 +42,6 @@ def make_chunk_step(
             dt=sim_cfg.dt,
             dx=grid.dx,
             stokes=phys_cfg.stokes,
-            E_star=phys_cfg.E_star,
             cfg=phys_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
@@ -52,7 +51,7 @@ def make_chunk_step(
         # # Cavitation
         # p_new = jnp.maximum(p_new, 0.0)
 
-        w_new = compute_deformation(p_new, K_fft, phys_cfg.E_star)
+        w_new = compute_deformation(p_new, K_fft)
 
         Force = jnp.sum(p_new) * grid.dx**2
 

@@ -47,14 +47,11 @@ uv run python main.py \
     --L 4.0 \
     --N 1024 \
     --n 4.0 \
-    --c 0.5 \
     --NT_ini 200 \
     --NT_total 10000 \
     --chunk_size 50 \
     --max_iter 500 \
     --tolerance 1e-7 \
-    --E_star 1.570796 \
-    --mass 1.570796 \
     --base_dir $SCRATCH_DIR/results > run.out 2> run.err 
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \
