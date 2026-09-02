@@ -10,7 +10,7 @@ rm -f $OUT_FILE
 
 echo "Starting CPU scaling benchmark with taskset and XLA limits..."
 
-for N in 512 1024 2048 4096; do
+for N in 128 256 512 1024 2048 4096; do
     for THREADS in 1 4 8 18 36 72; do
         export JAX_PLATFORMS=cpu
         export OMP_NUM_THREADS=$THREADS

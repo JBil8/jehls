@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
+import jax.numpy as jnp
 from jax.tree_util import register_pytree_node_class
 
 
@@ -53,9 +54,9 @@ class GridConfig:
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
     stokes: float = 1000.0
-    E_star: float = 1.0
-    mass: float = 1.0
-    target_load: float = 0.0  # for load control and inertial schemes
+    E_star: float = jnp.pi / 2
+    mass: float = jnp.pi / 2
+    target_load: float = 0.0  # for load control and inertial schemes (should be 2 * pi / 3 for a Hertzian contact)
     beta_sliding: float = 0.0  # for tribology and steady sliding scenarios
     thermal_factor: float = 0.0  # for leidenfrost scenario
     prescribed_v: float = 0.0  # for prescribed kinematics scheme

@@ -64,7 +64,7 @@ def run_benchmark(num_runs=3):
     V_guess = -1.0
     cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL)
 
-    with open("gmg_scaling_benchmark.csv", "w", newline="") as f:
+    with open("benchmarks/gmg_scaling_benchmark.csv", "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
             ["N", "Preconditioner", "Avg_Time_s", "Iterations", "Residual", "Converged"]
