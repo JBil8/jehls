@@ -28,10 +28,10 @@ def create_loss_function(
     )
 
     def loss_fn(raw_vars):
-        # 1. Map to bounded physical variables
+        # Map to bounded physical variables
         bounded_params = get_bounded_params(raw_vars, bounds_dict)
 
-        # 2. Inject parameters into configs
+        # Inject parameters into configs
         phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape_cfg = injection_fn(
             bounded_params,
             base_phys_cfg,
@@ -41,7 +41,7 @@ def create_loss_function(
             base_shape_cfg,
         )
 
-        # 3. Initialize state
+        # Initialize state
         state = create_initial_state(
             grid_cfg,
             static_shape,
@@ -50,14 +50,14 @@ def create_loss_function(
             t_init=Time_ini[-1],
         )
 
-        # 4. Build modular chunk step
+        # Build modular chunk step
         chunk_step_fn = make_chunk_step(
             X, Y, static_shape, pattern_cfg, K_fft, phys_cfg, grid_cfg, sim_cfg
         )
 
         num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
 
-        # 5. Generic scan loop with modular objective tracking
+        # Generic scan loop with modular objective tracking
         def loop_body(carry, _):
             curr_state, curr_metric = carry
             next_state, history = chunk_step_fn(curr_state)

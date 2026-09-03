@@ -51,15 +51,14 @@ def compute_dynamic_shape(
     beta: float,
     cfg: PatternConfig,
 ) -> jnp.ndarray:
-    if not cfg.enable:
+    if not cfg.pattern_enable:
         return base_shape
 
     shifted_X = X - beta * t
     x_local = shifted_X - cfg.start_x
 
     if cfg.pattern_type == PatternType.GAUSSIAN_DEFECT:
-        # A positive amplitude creates a bump; negative creates a dimple
-        pattern = cfg.amplitude * jnp.exp(-(x_local**2 + Y**2) / (cfg.width**2))
+        pattern = cfg.amplitude * jnp.exp(-(X**2 + Y**2) / (cfg.width**2))
 
     elif cfg.pattern_type == PatternType.WAVY_RIDGE:
         k = 2.0 * jnp.pi / cfg.wavelength

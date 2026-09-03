@@ -71,7 +71,12 @@ def make_chunk_step(
         hc = h_new[mid, mid]
         hmin = jnp.min(h_new)
         Fx, Fy = compute_tangential_forces(
-            p_new, state.h, grid.dx, beta_x=phys_cfg.beta_sliding, beta_y=0.0
+            p_new,
+            state.h,
+            grid.dx,
+            phys_cfg.stokes,
+            beta_x=phys_cfg.beta_sliding,
+            beta_y=0.0,
         )
 
         history = (

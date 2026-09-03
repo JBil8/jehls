@@ -213,7 +213,11 @@ def main():
             and float(state.V) > 0
             and float(state.D) > 1.0
         ) or jnp.isnan(state.D):
-            print(f"\nRebound detected early at t={state.t:.3f}")
+            restitution_coefficient = float(state.V)
+
+            print(
+                f"\nRebound detected early at t={state.t:.3f}, restitution coefficient: {restitution_coefficient:.3f}"
+            )
             break
 
     print(

@@ -10,8 +10,8 @@ from optimization.core import get_bounded_params
 def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
     grad_fn = jax.jit(jax.value_and_grad(loss_fn))
 
-    # Initialize at the mathematical center of the bounds (raw value 0.0)
-    opt_vars = {k: jnp.array(0.0) for k in bounds.keys()}
+    # Initialize at the mathematical center of the bounds (raw value 0.1)
+    opt_vars = {k: jnp.array(0.1) for k in bounds.keys()}
 
     optimizer = optax.adam(learning_rate=lr)
     opt_state = optimizer.init(opt_vars)

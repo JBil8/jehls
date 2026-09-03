@@ -128,9 +128,12 @@ def test_tangential_force_computation():
     h_field = 2.0 + X
     p_field = X**2
     beta = 1.5
+    stokes = 1000.0
 
     # Calculate JAX output
-    F_x_computed, F_y_computed = compute_tangential_forces(p_field, h_field, dx, beta)
+    F_x_computed, F_y_computed = compute_tangential_forces(
+        p_field, h_field, dx, stokes, beta
+    )
 
     # --- Analytical Verification ---
     x_max = N * dx

@@ -52,7 +52,7 @@ class GridConfig:
 @dataclass(frozen=True, eq=False)
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
-    stokes: float = 1000.0
+    stokes: float = 100.0
     mass: float = 1.0  # for inertial scheme, need to adjust for others
     target_load: float = 0.0  # for load control and inertial schemes (should be 2 * pi / 3 for a Hertzian contact)
     beta_sliding: float = 0.0  # for tribology and steady sliding scenarios
@@ -135,7 +135,7 @@ class ShapeConfig:
 @register_pytree_node_class
 @dataclass(frozen=True, eq=False)
 class PatternConfig:
-    enable: bool = False
+    pattern_enable: bool = False
     pattern_type: PatternType = PatternType.NONE
     amplitude: float = 0.05
     width: float = 0.1
@@ -154,16 +154,16 @@ class PatternConfig:
             self.phase_shift,
             self.angle,
         )
-        # Static: enable flag and pattern type
-        aux_data = (self.enable, self.pattern_type)
+        # Static: pattern_enable flag and pattern type
+        aux_data = (self.pattern_enable, self.pattern_type)
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        enable, pattern_type = aux_data
+        pattern_enable, pattern_type = aux_data
         amplitude, width, wavelength, start_x, phase_shift, angle = children
         return cls(
-            enable=enable,
+            pattern_enable=pattern_enable,
             pattern_type=pattern_type,
             amplitude=amplitude,
             width=width,

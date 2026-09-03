@@ -54,7 +54,7 @@ def solve_pressure_benchmark(
     return p_new, info
 
 
-def run_benchmark(num_runs=3):
+def run_benchmark(num_runs=10):
     grid_sizes = [128, 256, 512, 1024, 2048, 4096]
 
     dt = 0.005

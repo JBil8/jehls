@@ -56,7 +56,12 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
 
 @jit
 def compute_tangential_forces(
-    p: jnp.ndarray, h: jnp.ndarray, dx: float, beta_x: float = 0.0, beta_y: float = 0.0
+    p: jnp.ndarray,
+    h: jnp.ndarray,
+    dx: float,
+    stokes: float,
+    beta_x: float = 0.0,
+    beta_y: float = 0.0,
 ):
     """
     Computes tangential forces (Fx, Fy) using form drag and viscous shear
@@ -86,13 +91,13 @@ def compute_tangential_forces(
 
     dA = dx * dx
 
-    # 1. Form Drag (Pressure projected onto topography gradients)
+    # Form Drag (Pressure projected onto topography gradients)
     Fx_form = jnp.sum(p * dh_dx) * dA
     Fy_form = jnp.sum(p * dh_dy) * dA
 
-    # 2. Viscous Shear (Couette + Poiseuille)
-    tau_x = (beta_x / h) + 0.5 * h * dp_dx
-    tau_y = (beta_y / h) + 0.5 * h * dp_dy
+    # Viscous Shear (Couette + Poiseuille)
+    tau_x = (beta_x / (6.0 * stokes * h)) + 0.5 * h * dp_dx
+    tau_y = (beta_y / (6.0 * stokes * h)) + 0.5 * h * dp_dy
 
     Fx_visc = jnp.sum(tau_x) * dA
     Fy_visc = jnp.sum(tau_y) * dA
@@ -107,14 +112,14 @@ def restrict_conductivity(h3: jnp.ndarray) -> jnp.ndarray:
     This preserves the physical flow resistance bottleneck across the coarse grid.
     """
     N, M = h3.shape
-    
+
     # Add an epsilon to prevent division by zero in zero-gap regions
     h3_inv = 1.0 / (h3 + 1e-15)
-    
+
     # Reshape into 2x2 blocks and apply the 2D harmonic mean formula
     blocks = h3_inv.reshape(N // 2, 2, M // 2, 2)
     h3_coarse = 4.0 / jnp.sum(blocks, axis=(1, 3))
-    
+
     return h3_coarse
 
 
@@ -123,11 +128,11 @@ def build_conductivity_hierarchy(h: jnp.ndarray, levels: int = 4) -> tuple:
     Precomputes the hierarchy of h^3 arrays for the multigrid V-cycle.
     This loops at trace-time to unroll into static XLA arrays.
     """
-    h3 = h ** 3
+    h3 = h**3
     hierarchy = [h3]
-    
+
     for _ in range(levels - 1):
         h3 = restrict_conductivity(h3)
         hierarchy.append(h3)
-        
+
     return tuple(hierarchy)
