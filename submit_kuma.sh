@@ -42,7 +42,7 @@ uv run python main.py \
     --scheme inertial \
     --stokes 1000.0 \
     --shape_type axisymmetric \
-    --aspect_ratio 2.0 \
+    --aspect_ratio 1.0 \
     --dt 0.0005 \
     --L 4.0 \
     --N 1024 \

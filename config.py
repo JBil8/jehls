@@ -22,6 +22,8 @@ class PatternType(Enum):
     GAUSSIAN_DEFECT = "gaussian_defect"
     WAVY_RIDGE = "wavy_ridge"
     CHEVRON = "chevron"
+    RING_DEFECT = "ring_defect"
+    SPIRAL = "spiral"
 
 
 @register_pytree_node_class
@@ -137,22 +139,24 @@ class ShapeConfig:
 class PatternConfig:
     pattern_enable: bool = False
     pattern_type: PatternType = PatternType.NONE
-    amplitude: float = 0.05
-    width: float = 0.1
+    pattern_amp: float = 0.05
+    pattern_width: float = 0.1
     wavelength: float = 0.2
-    start_x: float = -1.5
+    start_x: float = 0.0
     phase_shift: float = 0.0
     angle: float = 0.0  # for chevron pattern
+    n_spiral: int = 1  # for spiral pattern
 
     def tree_flatten(self):
         # Dynamic: pattern dimensions
         children = (
-            self.amplitude,
-            self.width,
+            self.pattern_amp,
+            self.pattern_width,
             self.wavelength,
             self.start_x,
             self.phase_shift,
             self.angle,
+            self.n_spiral,
         )
         # Static: pattern_enable flag and pattern type
         aux_data = (self.pattern_enable, self.pattern_type)
@@ -161,16 +165,25 @@ class PatternConfig:
     @classmethod
     def tree_unflatten(cls, aux_data, children):
         pattern_enable, pattern_type = aux_data
-        amplitude, width, wavelength, start_x, phase_shift, angle = children
+        (
+            pattern_amp,
+            pattern_width,
+            wavelength,
+            start_x,
+            phase_shift,
+            angle,
+            n_spiral,
+        ) = children
         return cls(
             pattern_enable=pattern_enable,
             pattern_type=pattern_type,
-            amplitude=amplitude,
-            width=width,
+            pattern_amp=pattern_amp,
+            pattern_width=pattern_width,
             wavelength=wavelength,
             start_x=start_x,
             phase_shift=phase_shift,
             angle=angle,
+            n_spiral=n_spiral,
         )
 
 

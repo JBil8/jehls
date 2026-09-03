@@ -25,10 +25,10 @@ def injection_fn(bounded_params, phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape
     """Injects bounded optimization parameters into the simulation configurations."""
     updated_pattern = replace(
         pattern_cfg,
-        enable=True,
+        pattern_enable=True,
         pattern_type=PatternType.GAUSSIAN_DEFECT,
-        amplitude=bounded_params["amplitude"],
-        width=0.2,
+        pattern_amp=bounded_params["pattern_amp"],
+        pattern_width=0.2,
     )
     return phys_cfg, grid_cfg, sim_cfg, updated_pattern, shape_cfg
 
@@ -54,7 +54,7 @@ def main():
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
     bounds = {
-        "amplitude": (-0.15, 0.15),
+        "pattern_amp": (-0.15, 0.15),
     }
 
     objective_fns = get_impact_restitution_objective()

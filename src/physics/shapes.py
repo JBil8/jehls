@@ -58,11 +58,11 @@ def compute_dynamic_shape(
     x_local = shifted_X - cfg.start_x
 
     if cfg.pattern_type == PatternType.GAUSSIAN_DEFECT:
-        pattern = cfg.amplitude * jnp.exp(-(X**2 + Y**2) / (cfg.width**2))
+        pattern = cfg.pattern_amp * jnp.exp(-(X**2 + Y**2) / (cfg.pattern_width**2))
 
     elif cfg.pattern_type == PatternType.WAVY_RIDGE:
         k = 2.0 * jnp.pi / cfg.wavelength
-        wave = cfg.amplitude * 0.5 * (1.0 - jnp.cos(k * x_local + cfg.phase_shift))
+        wave = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(k * x_local + cfg.phase_shift))
         pattern = jnp.where(x_local > 0, wave, 0.0)
 
     elif cfg.pattern_type == PatternType.CHEVRON:
@@ -75,7 +75,23 @@ def compute_dynamic_shape(
             k * (x_local * jnp.cos(cfg.angle) + y_smoothed * jnp.sin(cfg.angle))
             + cfg.phase_shift
         )
-        pattern = cfg.amplitude * 0.5 * (1.0 - jnp.cos(arg))
+        pattern = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(arg))
+    elif cfg.pattern_type == PatternType.RING_DEFECT:
+        R = jnp.sqrt(x_local**2 + Y**2)
+        pattern = cfg.pattern_amp * jnp.exp(-((R - 1.0) ** 2) / (cfg.pattern_width**2))
+    elif cfg.pattern_type == PatternType.SPIRAL:
+        R = jnp.sqrt(x_local**2 + Y**2)
+        theta = jnp.arctan2(Y, x_local)
+        k = 2.0 * jnp.pi / cfg.wavelength
+        arg = k * R - cfg.n_spiral * theta + cfg.phase_shift
+        raw_pattern = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(arg))
+
+        # Force the amplitude to smoothly decay to zero at the origin
+        core_radius = 0.05  # size of flat core region
+        envelope = 1.0 - jnp.exp(-(R**2) / (core_radius**2))
+
+        pattern = raw_pattern * envelope
+
     else:
         pattern = jnp.zeros_like(X)
 
