@@ -55,7 +55,8 @@ def compute_dynamic_shape(
         return base_shape
 
     shifted_X = X - beta * t
-    x_local = shifted_X - cfg.start_x
+    start_x = cfg.start_x
+    x_local = shifted_X - start_x
 
     if cfg.pattern_type == PatternType.GAUSSIAN_DEFECT:
         pattern = cfg.pattern_amp * jnp.exp(-(X**2 + Y**2) / (cfg.pattern_width**2))
@@ -67,7 +68,7 @@ def compute_dynamic_shape(
 
     elif cfg.pattern_type == PatternType.CHEVRON:
         k = 2.0 * jnp.pi / cfg.wavelength
-        # Add a small regularization parameter (e.g., eps = 0.01) to round the tip
+        # Add a small regularization parameter to round the tip
         eps = 0.01
         y_smoothed = jnp.sqrt(Y**2 + eps**2)
 
@@ -78,7 +79,9 @@ def compute_dynamic_shape(
         pattern = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(arg))
     elif cfg.pattern_type == PatternType.RING_DEFECT:
         R = jnp.sqrt(x_local**2 + Y**2)
-        pattern = cfg.pattern_amp * jnp.exp(-((R - 1.0) ** 2) / (cfg.pattern_width**2))
+        pattern = cfg.pattern_amp * jnp.exp(
+            -((R - cfg.ring_radius) ** 2) / (cfg.pattern_width**2)
+        )
     elif cfg.pattern_type == PatternType.SPIRAL:
         R = jnp.sqrt(x_local**2 + Y**2)
         theta = jnp.arctan2(Y, x_local)

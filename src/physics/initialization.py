@@ -7,11 +7,11 @@ def get_initialization_arrays(
     sim_cfg: SimulationConfig,
     phys_cfg: PhysicsConfig,
     shape_cfg: ShapeConfig,
-    scenario: str = "impact",
 ):
     """
     Generates time-series arrays for the initialization phase based on a targeted startup scenario.
     """
+    scenario = sim_cfg.scenario
     safety_buffer = 1.5 * shape_cfg.roughness_amp if shape_cfg.add_roughness else 0.0
     t1 = -sim_cfg.NT_ini * sim_cfg.dt
     Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)

@@ -121,8 +121,8 @@ class ShapeConfig:
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        shape_type, n_lobs, add_roughness = aux_data
-        n, aspect_ratio, A_lobs, roughness_amp = children
+        (shape_type, n_lobs, add_roughness) = aux_data
+        (n, aspect_ratio, A_lobs, roughness_amp) = children
         return cls(
             shape_type=shape_type,
             n_lobs=n_lobs,
@@ -146,6 +146,7 @@ class PatternConfig:
     phase_shift: float = 0.0
     angle: float = 0.0  # for chevron pattern
     n_spiral: int = 1  # for spiral pattern
+    ring_radius: float = 1.0  # for ring defect pattern
 
     def tree_flatten(self):
         # Dynamic: pattern dimensions
@@ -157,6 +158,7 @@ class PatternConfig:
             self.phase_shift,
             self.angle,
             self.n_spiral,
+            self.ring_radius,
         )
         # Static: pattern_enable flag and pattern type
         aux_data = (self.pattern_enable, self.pattern_type)
@@ -164,7 +166,7 @@ class PatternConfig:
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        pattern_enable, pattern_type = aux_data
+        (pattern_enable, pattern_type) = aux_data
         (
             pattern_amp,
             pattern_width,
@@ -173,6 +175,7 @@ class PatternConfig:
             phase_shift,
             angle,
             n_spiral,
+            ring_radius,
         ) = children
         return cls(
             pattern_enable=pattern_enable,
@@ -184,6 +187,7 @@ class PatternConfig:
             phase_shift=phase_shift,
             angle=angle,
             n_spiral=n_spiral,
+            ring_radius=ring_radius,
         )
 
 
@@ -193,11 +197,12 @@ class SimulationConfig:
     dt: float = 1e-2
     NT_ini: int = 100
     NT_total: int = 1000
-    chunk_size: int = 30
+    chunk_size: int = 50
     max_iter: int = 50
     tolerance: float = 1e-6
     grid_save_interval: int = 5
     initial_gap: float = 1.0
+    scenario: str = "impact"
 
     def tree_flatten(self):
         # Dynamic
@@ -212,14 +217,22 @@ class SimulationConfig:
             self.chunk_size,
             self.max_iter,
             self.grid_save_interval,
+            self.scenario,
         )
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
-        NT_ini, NT_total, chunk_size, max_iter, grid_save_interval, dt, tolerance = (
-            aux_data
-        )
+        (
+            NT_ini,
+            NT_total,
+            chunk_size,
+            max_iter,
+            grid_save_interval,
+            dt,
+            tolerance,
+            scenario,
+        ) = aux_data
         (initial_gap,) = children
 
         return cls(
@@ -231,4 +244,5 @@ class SimulationConfig:
             tolerance=tolerance,
             grid_save_interval=grid_save_interval,
             initial_gap=initial_gap,
+            scenario=scenario,
         )

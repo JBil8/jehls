@@ -14,3 +14,12 @@ figures/
 scripts/
 data_comparison/
 personal_notes/
+
+# logs
+logs/
+mlruns/
+mlflow.db
+
+
+# AI
+AGENTS.md

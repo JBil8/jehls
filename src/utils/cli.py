@@ -16,9 +16,9 @@ from config import (
 
 def generate_context_aware_hash(args) -> str:
     """
-    Builds a hash using only the parameters that physically affect the current run.
+    Builds a hash using a dependency map to prevent future parameters
+    from polluting legacy hashes.
     """
-    # Universal parameters (always active)
     hash_dict = {
         "N": args.N,
         "L": args.L,
@@ -29,50 +29,53 @@ def generate_context_aware_hash(args) -> str:
         "shape_type": args.shape_type,
     }
 
-    # Base shape dependencies
-    hash_dict["n"] = getattr(args, "n", 2.0)
+    # Scheme Dependencies
+    SCHEME_DEPS = {
+        "prescribed": ["prescribed_v"],
+        "inertial": ["mass", "target_load"],
+        "load_control": ["target_load"],
+    }
+    for field in SCHEME_DEPS.get(args.scheme, []):
+        hash_dict[field] = getattr(args, field)
 
-    if args.shape_type == "ellipsoid":
-        hash_dict["aspect_ratio"] = getattr(args, "aspect_ratio", 1.0)
-    elif args.shape_type == "lobe":
-        hash_dict["n_lobs"] = getattr(args, "n_lobs", 3)
-        hash_dict["A_lobs"] = getattr(args, "A_lobs", 0.1)
+    # Scenario Dependencies
+    SCENARIO_DEPS = {
+        "adhesion": ["initial_gap"],
+        "tribology": ["beta_sliding"],
+        "steady_sliding": ["beta_sliding"],
+        "impact": ["beta_sliding"],
+        "leidenfrost": ["thermal_factor", "beta_sliding"],
+    }
+    for field in SCENARIO_DEPS.get(args.scenario, []):
+        hash_dict[field] = getattr(args, field)
 
-    # Scheme dependencies
-    if args.scheme == "prescribed":
-        hash_dict["prescribed_v"] = args.prescribed_v
-    elif args.scheme == "inertial":
-        hash_dict["mass"] = args.mass
-        hash_dict["target_load"] = args.target_load
-    elif args.scheme == "load_control":
-        hash_dict["target_load"] = args.target_load
+    # Shape Dependencies
+    SHAPE_DEPS = {
+        "flat": [],
+        "axisymmetric": ["n"],
+        "ellipsoid": ["n", "aspect_ratio"],
+        "lobe": ["n", "n_lobs", "A_lobs"],
+    }
+    for field in SHAPE_DEPS.get(args.shape_type, []):
+        hash_dict[field] = getattr(args, field)
 
-    # Scenario dependencies
-    if args.scenario == "adhesion":
-        hash_dict["initial_gap"] = getattr(args, "initial_gap", 0.1)
-
-    if args.scenario in ("tribology", "steady_sliding", "impact"):
-        hash_dict["beta_sliding"] = args.beta_sliding
-
-    if args.scenario == "leidenfrost":
-        hash_dict["thermal_factor"] = args.thermal_factor
-        hash_dict["beta_sliding"] = args.beta_sliding
-
-    # Shape/Pattern dependencies
     if getattr(args, "add_roughness", False):
         hash_dict["roughness_amp"] = args.roughness_amp
 
+    # Pattern Dependencies
     if getattr(args, "pattern_enable", False):
         hash_dict["pattern_type"] = args.pattern_type
-        hash_dict["pattern_amp"] = args.pattern_amp
-        hash_dict["pattern_width"] = args.pattern_width
-        hash_dict["wavelength"] = args.wavelength
-        hash_dict["start_x"] = args.start_x
-        hash_dict["phase_shift"] = getattr(args, "phase_shift", 0.0)
-        hash_dict["angle"] = getattr(args, "angle", 0.0)  # For future pattern types
-        hash_dict["n_spiral"] = getattr(args, "n_spiral", 1)  # For spiral patterns
 
-    # Serialize deterministically and hash
+        PATTERN_DEPS = {
+            "gaussian_defect": ["pattern_amp", "pattern_width", "start_x"],
+            "ring_defect": ["pattern_amp", "pattern_width", "ring_radius"],
+            "wavy_ridge": ["pattern_amp", "wavelength", "phase_shift", "start_x"],
+            "chevron": ["pattern_amp", "pattern_width", "wavelength", "angle"],
+            "spiral": ["pattern_amp", "pattern_width", "wavelength", "n_spiral"],
+        }
+        for field in PATTERN_DEPS.get(args.pattern_type, []):
+            hash_dict[field] = getattr(args, field)
+
     encoded_params = json.dumps(hash_dict, sort_keys=True).encode("utf-8")
     return hashlib.md5(encoded_params).hexdigest()[:8]
 
