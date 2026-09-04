@@ -136,20 +136,33 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     print(
         f"Selected snapshot at t={t[idx_scalar]:.3f} (grid index {idx_grid}) for 2D visualization."
     )
-    fig3, axs3 = plt.subplots(1, 2, figsize=(14, 6))
+    fig3, axs3 = plt.subplots(1, 3, figsize=(18, 5))
     extent = [-L / 2, L / 2, -L / 2, L / 2]
 
-    im1 = axs3[0].imshow(
-        p_snapshots[idx_grid].T, extent=extent, origin="lower", cmap="plasma"
-    )
+    p_snap = p_snapshots[idx_grid]
+    h_snap = h_snapshots[idx_grid]
+
+    # Compute numerical gradients
+    dx = x[1] - x[0]
+    dp_dx, dp_dy = np.gradient(p_snap, dx, dx)
+
+    # Compute flux vectors (sliding is in the x-direction)
+    # Default to 0.0 if not provided
+    beta_sliding = getattr(args, "beta_sliding", 0.0)
+    qx = -(h_snap**3) * dp_dx + (beta_sliding / 2.0) * h_snap
+    qy = -(h_snap**3) * dp_dy
+    q_mag = np.sqrt(qx**2 + qy**2)
+
+    # Plot Pressure
+    im1 = axs3[0].imshow(p_snap.T, extent=extent, origin="lower", cmap="plasma")
     axs3[0].set_title("Pressure ($p$)")
     fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04)
 
-    h_min_val = np.nanmin(h_snapshots[idx_grid])
-    h_max_val = np.nanmax(h_snapshots[idx_grid])
-
+    # Plot Thickness
+    h_min_val = np.nanmin(h_snap)
+    h_max_val = np.nanmax(h_snap)
     im2 = axs3[1].imshow(
-        h_snapshots[idx_grid].T,
+        h_snap.T,
         extent=extent,
         origin="lower",
         cmap="plasma",
@@ -157,6 +170,36 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     )
     axs3[1].set_title("Thickness ($h$)")
     fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04)
+
+    # # Plot Flow Intensity
+    im3 = axs3[2].imshow(
+        q_mag.T,
+        extent=extent,
+        origin="lower",
+        cmap="inferno",
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-6), vmax=np.nanmax(q_mag)),
+    )
+
+    # Generate spatial grid for quiver
+    X, Y = np.meshgrid(x, x, indexing="ij")
+
+    # Downsample by a factor of 32 to make arrows legible
+    stride = h_snap.shape[0] // 32
+    axs3[2].quiver(
+        X[::stride, ::stride],
+        Y[::stride, ::stride],
+        qx[::stride, ::stride]
+        / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
+        qy[::stride, ::stride]
+        / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
+        color="cyan",
+        pivot="mid",
+        scale_units="xy",
+    )
+    axs3[2].set_title("Flow Intensity ($|q|$)")
+    axs3[2].set_xlim([-L / 3, L / 3])
+    axs3[2].set_ylim([-L / 3, L / 3])
+    fig3.colorbar(im3, ax=axs3[2], fraction=0.046, pad=0.04)
 
     fig3.suptitle(f"2D Fields at {title_str} (t = {t[idx_scalar]:.3f})")
     plt.tight_layout()

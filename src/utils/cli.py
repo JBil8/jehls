@@ -56,7 +56,7 @@ def generate_context_aware_hash(args) -> str:
 
     if args.scenario == "leidenfrost":
         hash_dict["thermal_factor"] = args.thermal_factor
-        hash_dict["beta_sliding"] = args.beta_sliding  # Assuming it still slides
+        hash_dict["beta_sliding"] = args.beta_sliding
 
     # Shape/Pattern dependencies
     if getattr(args, "add_roughness", False):
@@ -66,6 +66,11 @@ def generate_context_aware_hash(args) -> str:
         hash_dict["pattern_type"] = args.pattern_type
         hash_dict["pattern_amp"] = args.pattern_amp
         hash_dict["pattern_width"] = args.pattern_width
+        hash_dict["wavelength"] = args.wavelength
+        hash_dict["start_x"] = args.start_x
+        hash_dict["phase_shift"] = getattr(args, "phase_shift", 0.0)
+        hash_dict["angle"] = getattr(args, "angle", 0.0)  # For future pattern types
+        hash_dict["n_spiral"] = getattr(args, "n_spiral", 1)  # For spiral patterns
 
     # Serialize deterministically and hash
     encoded_params = json.dumps(hash_dict, sort_keys=True).encode("utf-8")
