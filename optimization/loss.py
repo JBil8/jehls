@@ -54,6 +54,7 @@ def create_loss_function(
 
         num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
 
+        @jax.checkpoint
         def loop_body(carry, _):
             curr_state, curr_metric = carry
             next_state, history = chunk_step_fn(curr_state)
