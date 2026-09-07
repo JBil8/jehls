@@ -42,11 +42,12 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
             phys_params = get_bounded_params(opt_vars, bounds)
 
             # Log metrics and gradients
-            mlflow.log_metric("loss", float(loss), step=step)
-            for k, v in phys_params.items():
-                mlflow.log_metric(f"param_{k}", float(v), step=step)
-            for k, g in grads.items():
-                mlflow.log_metric(f"grad_{k}", float(g), step=step)
+            metrics_dict = {"loss": float(loss)}
+            metrics_dict.update(
+                {f"param_{k}": float(v) for k, v in phys_params.items()}
+            )
+            metrics_dict.update({f"grad_{k}": float(g) for k, g in grads.items()})
+            mlflow.log_metrics(metrics_dict, step=step)
 
             # Dump stacked chunk histories to NPZ and log as artifact
             # Flattening converts (num_chunks, chunk_size) to a single time dimension (NT_total)

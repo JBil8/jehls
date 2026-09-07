@@ -43,7 +43,7 @@ def make_chunk_step(
             dx=grid.dx,
             stokes=phys_cfg.stokes,
             cfg=phys_cfg,
-            grid_cfg=grid
+            grid_cfg=grid,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             target_load=phys_cfg.target_load,
