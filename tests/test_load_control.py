@@ -1,7 +1,7 @@
 import jax.numpy as jnp
 from numpy import testing as npt
 
-from config import IntegrationScheme, PhysicsConfig
+from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.solvers.linear import solve_pressure
 
 
@@ -27,6 +27,7 @@ def test_augmented_solver_consistency():
         stokes=100.0,
         beta_sliding=0.0,
     )
+    grid_cfg = GridConfig(N=N, L=L)
 
     V_fixed = -1.0  # Approaching at constant velocity
     p_guess = jnp.zeros_like(h_old)
@@ -43,6 +44,7 @@ def test_augmented_solver_consistency():
         cfg_kinematic.stokes,
         0.0,
         cfg_kinematic,
+        grid_cfg,
     )
 
     # Calculate the exact load this velocity generated
@@ -56,6 +58,8 @@ def test_augmented_solver_consistency():
         stokes=100.0,
         beta_sliding=0.0,
     )
+
+    grid_cfg = GridConfig(N=N, L=L)
 
     # Intentionally bad guesses to force the solver to work
     bad_V_guess = 0.0
@@ -73,6 +77,7 @@ def test_augmented_solver_consistency():
         cfg_load.stokes,
         target_load,
         cfg_load,
+        grid_cfg,
     )
 
     # =======================================================

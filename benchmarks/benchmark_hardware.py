@@ -5,7 +5,7 @@ import time
 import jax
 import jax.numpy as jnp
 
-from config import IntegrationScheme, PhysicsConfig
+from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import precompute_elastic_kernels
 from src.solvers.linear import solve_pressure
 
@@ -36,6 +36,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
         h_old = jnp.ones((N, N)) * 0.1
 
         cfg = PhysicsConfig(scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
+        grid_cfg = GridConfig(N=N, L=4.0)
         solve_jit = jax.jit(solve_pressure, static_argnames=["maxiter"])
 
         # Warm-up
@@ -69,6 +70,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
                 1000.0,
                 0.0,
                 cfg,
+                grid_cfg,
                 tol=tol,
                 maxiter=max_iter,
             )

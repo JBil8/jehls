@@ -5,7 +5,7 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.sparse.linalg import bicgstab
 
-from config import IntegrationScheme, PhysicsConfig
+from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 
@@ -134,7 +134,7 @@ def v_cycle(
 
 
 @jax.named_scope("solve_pressure")
-@partial(jax.jit, static_argnames=["maxiter"])
+@partial(jax.jit, static_argnames=["maxiter", "grid_cfg"])
 def solve_pressure(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -146,6 +146,7 @@ def solve_pressure(
     stokes: float,
     target_load: float,
     cfg: PhysicsConfig,
+    grid_cfg: GridConfig,
     tol: float = 1e-6,
     maxiter: int = 500,
 ):
@@ -154,8 +155,10 @@ def solve_pressure(
     def A_op(p):
         return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes)
 
-    # Target coarsest grid of roughly 32x32. Log2(256) - 4 = 4 levels.
-    target_coarse_N = 32
+    # Target contact areas are grid of roughly 32x32.
+    pts_near_contact = 32
+    ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)  # scale with physical size
+    target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
     max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
 
     h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)

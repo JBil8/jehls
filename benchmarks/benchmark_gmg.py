@@ -6,7 +6,7 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 
-from config import IntegrationScheme, PhysicsConfig
+from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
@@ -27,6 +27,7 @@ def solve_pressure_benchmark(
     dx: float,
     stokes: float,
     cfg: PhysicsConfig,
+    grid_cfg: GridConfig,
     use_gmg: bool,
     tol: float = 1e-6,
     maxiter: int = 1000,
@@ -73,6 +74,7 @@ def run_benchmark(num_runs=10):
             dx = L / N
             x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
             X, Y = jnp.meshgrid(x, x, indexing="ij")
+            grid_cfg = GridConfig(N=N, L=L)
 
             h_old = 0.05 + 0.5 * (X**2 + Y**2)
             w_old = jnp.zeros_like(h_old)
@@ -95,6 +97,7 @@ def run_benchmark(num_runs=10):
                     dx,
                     stokes,
                     cfg,
+                    grid_cfg,
                     use_gmg,
                 )
                 jax.block_until_ready(_p)
@@ -121,6 +124,7 @@ def run_benchmark(num_runs=10):
                         dx,
                         stokes,
                         cfg,
+                        grid_cfg,
                         use_gmg,
                     )
                     jax.block_until_ready(p_new)

@@ -109,6 +109,7 @@ def main():
             stokes=phys_cfg.stokes,
             target_load=current_load,
             cfg=phys_cfg,
+            grid_cfg=grid_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
         )
