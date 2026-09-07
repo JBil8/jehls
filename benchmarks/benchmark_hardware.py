@@ -51,6 +51,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
             1000.0,
             0.0,
             cfg,
+            grid_cfg,
             tol=tol,
             maxiter=max_iter,
         )

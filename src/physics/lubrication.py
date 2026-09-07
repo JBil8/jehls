@@ -16,7 +16,7 @@ def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
     dh_dx = dh_dx.at[0, :].set((h[1, :] - h[0, :]) / dx)
     dh_dx = dh_dx.at[-1, :].set((h[-1, :] - h[-2, :]) / dx)
 
-    return (beta / 2.0) * dh_dx
+    return beta * dh_dx
 
 
 @jit

@@ -104,11 +104,10 @@ def test_couette_term_linear_wedge():
     # Execute Couette computation
     couette = compute_couette_term(h, dx, beta)
 
-    # Analytical Expectation: (beta / 2) * dh/dx = (2.0 / 2.0) * 3.0 = 3.0
-    expected_value = (beta / 2.0) * slope
+    # Analytical Expectation: beta * dh/dx = 2.0 * 3.0 = 6.0
+    expected_value = beta * slope
 
     # Assert interior nodes match perfectly
-    # (Excluding boundaries where 1st-order diff is used, though for linear it is also exact)
     assert jnp.allclose(couette[1:-1, 1:-1], expected_value, rtol=1e-6), (
         f"Couette term test failed. Expected {expected_value}, got {couette[1:-1, 1:-1]}"
     )

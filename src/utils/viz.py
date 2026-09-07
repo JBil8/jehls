@@ -149,8 +149,9 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     # Compute flux vectors (sliding is in the x-direction)
     # Default to 0.0 if not provided
     beta_sliding = getattr(args, "beta_sliding", 0.0)
-    qx = -(h_snap**3) * dp_dx + (beta_sliding / 2.0) * h_snap
-    qy = -(h_snap**3) * dp_dy
+    stokes = getattr(args, "stokes", 100.0)
+    qx = -stokes * h_snap**3 * dp_dx + beta_sliding * h_snap
+    qy = -stokes * h_snap**3 * dp_dy
     q_mag = np.sqrt(qx**2 + qy**2)
 
     # Plot Pressure

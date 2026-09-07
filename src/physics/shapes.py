@@ -54,7 +54,7 @@ def compute_dynamic_shape(
     if not cfg.pattern_enable:
         return base_shape
 
-    shifted_X = X - beta * t
+    shifted_X = X - 2.0 * beta * t
     start_x = cfg.start_x
     x_local = shifted_X - start_x
 
