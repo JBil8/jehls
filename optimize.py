@@ -34,7 +34,7 @@ if __name__ == "__main__":
     run_inverse_design(
         bounds=BOUNDS,
         injection_fn=injection_fn,
-        objective_fns=get_impact_restitution_objective(),
+        objective_fns=get_impact_restitution_objective(maximize=True),
         num_steps=50,
         lr=0.1,
     )

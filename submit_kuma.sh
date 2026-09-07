@@ -43,14 +43,15 @@ uv run python main.py \
     --stokes 1000.0 \
     --shape_type axisymmetric \
     --aspect_ratio 1.0 \
-    --dt 0.0005 \
+    --dt 0.001 \
     --L 4.0 \
     --N 1024 \
     --n 4.0 \
-    --NT_ini 200 \
-    --NT_total 10000 \
+    --NT_ini 100 \
+    --NT_total 5000 \
     --chunk_size 50 \
-    --max_iter 500 \
+    --max_iter 100 \
+    --mass 1.570796 \
     --tolerance 1e-7 \
     --base_dir $SCRATCH_DIR/results > run.out 2> run.err 
     # --profile \
