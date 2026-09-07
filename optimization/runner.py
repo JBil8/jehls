@@ -16,7 +16,11 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
 
     opt_vars = {k: jnp.array(0.0) for k in bounds.keys()}
 
-    optimizer = optax.adam(learning_rate=lr)
+    # decay lr to 10% of its value over 50 steps
+    scheduler = optax.exponential_decay(
+        init_value=0.1, transition_steps=50, decay_rate=0.1
+    )
+    optimizer = optax.nadam(learning_rate=scheduler)
     opt_state = optimizer.init(opt_vars)
 
     print("--- Triggering JIT Compilation ---")
