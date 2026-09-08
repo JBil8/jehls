@@ -76,7 +76,7 @@ def compute_dynamic_shape(
             k * (x_local * jnp.cos(cfg.angle) + y_smoothed * jnp.sin(cfg.angle))
             + cfg.phase_shift
         )
-        pattern = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(arg))
+        pattern = cfg.pattern_amp * (1.0 - jnp.cos(arg))
     elif cfg.pattern_type == PatternType.RING_DEFECT:
         R = jnp.sqrt(x_local**2 + Y**2)
         pattern = cfg.pattern_amp * jnp.exp(

@@ -4,12 +4,14 @@ import jax.numpy as jnp
 
 from config import PatternType
 from optimization.api import run_inverse_design
-from optimization.objectives import get_impact_restitution_objective
+from optimization.objectives import (
+    get_tribology_friction_objective,
+)
 
 BOUNDS = {
-    "pattern_amp": (-0.3, 0.3),
-    "pattern_width": (0.05, 0.5),
-    "ring_radius": (0.0, 1.5),
+    "pattern_amp": (0.0, 0.1),
+    "wavelength": (1.0, 5.0),
+    "angle": (-jnp.pi / 2, jnp.pi / 2),
 }
 
 
@@ -17,10 +19,10 @@ def injection_fn(bounded_params, phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape
     updated_pattern = replace(
         pattern_cfg,
         pattern_enable=True,
-        pattern_type=PatternType.RING_DEFECT,
+        pattern_type=PatternType.CHEVRON,
         pattern_amp=bounded_params["pattern_amp"],
-        pattern_width=bounded_params["pattern_width"],
-        ring_radius=bounded_params["ring_radius"],
+        pattern_width=bounded_params["wavelength"],
+        ring_radius=bounded_params["angle"],
     )
 
     # Prevent interpenetration: raise the starting gap if the pattern protrudes upwards
@@ -34,7 +36,7 @@ if __name__ == "__main__":
     run_inverse_design(
         bounds=BOUNDS,
         injection_fn=injection_fn,
-        objective_fns=get_impact_restitution_objective(maximize=True),
+        objective_fns=get_tribology_friction_objective(),
         num_steps=50,
         lr=0.1,
     )
