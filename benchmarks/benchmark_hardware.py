@@ -37,10 +37,9 @@ def run_benchmark(N: int, device_type: str, out_file: str):
 
         cfg = PhysicsConfig(scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
         grid_cfg = GridConfig(N=N, L=4.0)
-        solve_jit = jax.jit(solve_pressure, static_argnames=["maxiter"])
 
         # Warm-up
-        _ = solve_jit(
+        _ = solve_pressure(
             p_guess,
             w_old,
             h_old,
@@ -60,7 +59,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
         # Timing
         start = time.perf_counter()
         for _ in range(runs_per_size):
-            out = solve_jit(
+            out = solve_pressure(
                 p_guess,
                 w_old,
                 h_old,
