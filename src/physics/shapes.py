@@ -28,7 +28,7 @@ def generate_base_shape(
 
 
 @functools.partial(jax.jit, static_argnums=(3,))
-def apply_roughness(
+def apply_sinusoidal_wave(
     base_shape: jnp.ndarray, X: jnp.ndarray, Y: jnp.ndarray, cfg: ShapeConfig
 ) -> jnp.ndarray:
     if not cfg.add_roughness:
@@ -39,6 +39,58 @@ def apply_roughness(
         * jnp.sin(2.0 * jnp.pi * 5.0 * X)
         * jnp.sin(2.0 * jnp.pi * 5.0 * Y)
     )
+    return base_shape + roughness
+
+
+@functools.partial(jax.jit, static_argnums=(3,))
+def apply_fractal_roughness(
+    base_shape: jnp.ndarray,
+    X: jnp.ndarray,
+    Y: jnp.ndarray,
+    cfg: ShapeConfig,
+    key: jax.Array,
+) -> jnp.ndarray:
+
+    if not cfg.add_roughness:
+        return base_shape
+
+    N = X.shape[0]
+    dx = X[0, 1] - X[0, 0]
+
+    # Define 2D wavevectors
+    q_1d = 2.0 * jnp.pi * jnp.fft.fftfreq(N, d=dx)
+    qx, qy = jnp.meshgrid(q_1d, q_1d, indexing="ij")
+    q_mag = jnp.sqrt(qx**2 + qy**2)
+
+    # Prevent division by zero at the DC component
+    q_mag = jnp.where(q_mag == 0, 1e-10, q_mag)
+
+    # Define Filters to protect the Reynolds Equation
+    # q_min limits the macroscopic roll-off
+    q_min = 2.0 * jnp.pi / (N * dx / 2.0)
+
+    # q_max is your strict low-pass filter.
+    # 8.0 * dx ensures at least 8 grid points per wavelength.
+    q_max = 2.0 * jnp.pi / (8.0 * dx)
+
+    # Construct the Power Spectral Density (PSD)
+    # H = 0.8 is the Hurst exponent for typical machined/natural surfaces
+    H = 0.8
+    psd = jnp.where(
+        (q_mag >= q_min) & (q_mag <= q_max), q_mag ** (-2.0 * (1.0 + H)), 0.0
+    )
+
+    # Generate white noise and color it with the PSD
+    white_noise = jax.random.normal(key, shape=(N, N))
+    noise_fft = jnp.fft.fft2(white_noise)
+
+    surface_fft = noise_fft * jnp.sqrt(psd)
+    roughness = jnp.real(jnp.fft.ifft2(surface_fft))
+
+    # Normalize strictly to the target RMS amplitude
+    rms_current = jnp.sqrt(jnp.mean(roughness**2))
+    roughness = roughness * (cfg.roughness_amp / (rms_current + 1e-15))
+
     return base_shape + roughness
 
 

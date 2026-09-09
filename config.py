@@ -203,6 +203,7 @@ class SimulationConfig:
     grid_save_interval: int = 5
     initial_gap: float = 1.0
     scenario: str = "impact"
+    seed: int = 42
 
     def tree_flatten(self):
         # Dynamic
@@ -218,6 +219,7 @@ class SimulationConfig:
             self.max_iter,
             self.grid_save_interval,
             self.scenario,
+            self.seed,
         )
         return (children, aux_data)
 
@@ -232,6 +234,7 @@ class SimulationConfig:
             dt,
             tolerance,
             scenario,
+            seed,
         ) = aux_data
         (initial_gap,) = children
 
@@ -245,4 +248,5 @@ class SimulationConfig:
             grid_save_interval=grid_save_interval,
             initial_gap=initial_gap,
             scenario=scenario,
+            seed=seed,
         )

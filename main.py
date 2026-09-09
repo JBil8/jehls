@@ -18,7 +18,7 @@ from src.physics.elasticity import compute_deformation, precompute_elastic_kerne
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import get_initialization_arrays
 from src.physics.shapes import (
-    apply_roughness,
+    apply_fractal_roughness,
     compute_dynamic_shape,
     generate_base_shape,
 )
@@ -64,7 +64,8 @@ def main():
     X, Y = jnp.meshgrid(x, x, indexing="ij")
 
     base_shape = generate_base_shape(X, Y, shape_cfg)
-    static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
+    key = jax.random.PRNGKey(sim_cfg.seed)
+    static_shape = apply_fractal_roughness(base_shape, X, Y, shape_cfg, key)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
     Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
