@@ -43,6 +43,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
             p_guess,
             w_old,
             h_old,
+            h_old,
             -1.0,
             K_fft,
             0.0005,
@@ -62,6 +63,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
             out = solve_pressure(
                 p_guess,
                 w_old,
+                h_old,
                 h_old,
                 -1.0,
                 K_fft,

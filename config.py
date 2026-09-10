@@ -204,6 +204,7 @@ class SimulationConfig:
     initial_gap: float = 1.0
     scenario: str = "impact"
     seed: int = 42
+    use_pc: bool = False  # predictor-corrector flag
 
     def tree_flatten(self):
         # Dynamic
@@ -220,6 +221,7 @@ class SimulationConfig:
             self.grid_save_interval,
             self.scenario,
             self.seed,
+            self.use_pc,
         )
         return (children, aux_data)
 
@@ -235,6 +237,7 @@ class SimulationConfig:
             tolerance,
             scenario,
             seed,
+            use_pc,
         ) = aux_data
         (initial_gap,) = children
 
@@ -249,4 +252,5 @@ class SimulationConfig:
             initial_gap=initial_gap,
             scenario=scenario,
             seed=seed,
+            use_pc=use_pc,
         )

@@ -139,6 +139,7 @@ def solve_pressure(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
     h_old: jnp.ndarray,
+    h_eval: jnp.ndarray,
     V_guess: float,
     K_fft: jnp.ndarray,
     dt: float,
@@ -153,15 +154,16 @@ def solve_pressure(
     N = p_guess.shape[0]
 
     def A_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes)
+        # The diffusion operator relies on the updated conductivity guess
+        return apply_linear_operator(p, h_eval, K_fft, dt, dx, stokes)
 
-    # Target contact areas are grid of roughly 32x32.
     pts_near_contact = 32
-    ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)  # scale with physical size
+    ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)
     target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
     max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
 
-    h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+    # The preconditioner must reflect the updated conductivity guess
+    h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
 
     def M_op(x):
         return v_cycle(x, h3_hierarchy, dt, dx, stokes, level=0, max_levels=max_levels)
@@ -169,7 +171,7 @@ def solve_pressure(
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 
     if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-        # Implicit superposition to exactly match target_load
+        # b0 and bV are explicit source terms; they MUST use h_old
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
         p0, _ = bicgstab(A_op, b0, **solver_kwargs)
 
@@ -186,20 +188,15 @@ def solve_pressure(
 
         b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, cfg=cfg)
         residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / (
-            jnp.linalg.norm(b) + 1e-15
-        )  # small epsilon to avoid division by zero
+        final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
 
     else:
-        # Standard kinematic solve using known/explicit V_guess
         b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
         p_new, _ = bicgstab(A_op, b, **solver_kwargs)
         V_new = V_guess
 
         residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / (
-            jnp.linalg.norm(b) + 1e-15
-        )  # small epsilon to avoid division by zero
+        final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
 
     # def warn_divergence(res):
     #     jax.debug.print("WARNING: Pressure solver diverged: residual = {res}", res=res)

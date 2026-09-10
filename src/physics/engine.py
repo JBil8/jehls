@@ -33,10 +33,14 @@ def make_chunk_step(
             X, Y, state.t, static_shape, phys_cfg.beta_sliding, pattern_cfg
         )
 
-        p_new, V_sol, final_residual = solve_pressure(
+        # =================================================================
+        # PASS 1: Base Solve (Predictor if PC=True, Final Solve if PC=False)
+        # =================================================================
+        p_guess, V_guess, res_guess = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
+            h_eval=state.h,  # Explicit conductivity
             V_guess=state.V,
             K_fft=K_fft,
             dt=sim_cfg.dt,
@@ -49,16 +53,56 @@ def make_chunk_step(
             target_load=phys_cfg.target_load,
         )
 
-        # # Cavitation
-        # p_new = jnp.maximum(p_new, 0.0)
+        # =================================================================
+        # PASS 2: Optional Corrector Step (Static trace-time branch)
+        # =================================================================
+        if getattr(sim_cfg, "use_pc", False):
+            # Intermediate Geometry Update
+            w_guess_val = compute_deformation(p_guess, K_fft)
 
-        w_new = compute_deformation(p_new, K_fft)
+            if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL:
+                V_inter = V_guess
+            elif phys_cfg.scheme == IntegrationScheme.INERTIAL:
+                Force_guess = jnp.sum(p_guess) * grid.dx**2
+                net_force_guess = Force_guess - phys_cfg.target_load
+                V_inter = state.V + (net_force_guess / phys_cfg.mass) * sim_cfg.dt
+            elif phys_cfg.scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
+                V_inter = phys_cfg.prescribed_v
 
-        Force = jnp.sum(p_new) * grid.dx**2
+            D_guess = state.D + V_inter * sim_cfg.dt
+            h_guess = D_guess + current_rigid_shape + w_guess_val
 
-        # Velocity and Position integration
+            # Corrector Solve
+            p_final, V_final, final_residual = solve_pressure(
+                p_guess=p_guess,  # Hot-start from Pass 1
+                w_old=state.w,
+                h_old=state.h,
+                h_eval=h_guess,  # Updated conductivity
+                V_guess=V_inter,
+                K_fft=K_fft,
+                dt=sim_cfg.dt,
+                dx=grid.dx,
+                stokes=phys_cfg.stokes,
+                cfg=phys_cfg,
+                grid_cfg=grid,
+                tol=sim_cfg.tolerance,
+                maxiter=sim_cfg.max_iter,
+                target_load=phys_cfg.target_load,
+            )
+        else:
+            # Bypass corrector
+            p_final = p_guess
+            V_final = V_guess
+            final_residual = res_guess
+
+        # =================================================================
+        # FINAL KINEMATIC UPDATE
+        # =================================================================
+        w_new = compute_deformation(p_final, K_fft)
+        Force = jnp.sum(p_final) * grid.dx**2
+
         if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-            V_new = V_sol
+            V_new = V_final
         elif phys_cfg.scheme == IntegrationScheme.INERTIAL:
             net_force = Force - phys_cfg.target_load
             V_new = state.V + (net_force / phys_cfg.mass) * sim_cfg.dt
@@ -71,8 +115,9 @@ def make_chunk_step(
         mid = grid.N // 2
         hc = h_new[mid, mid]
         hmin = jnp.min(h_new)
+
         Fx, Fy = compute_tangential_forces(
-            p_new,
+            p_final,
             state.h,
             grid.dx,
             phys_cfg.stokes,
@@ -93,7 +138,7 @@ def make_chunk_step(
         )
 
         state_next = state.replace(
-            p=p_new,
+            p=p_final,
             w=w_new,
             h=h_new,
             D=D_new,

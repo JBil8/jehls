@@ -103,6 +103,7 @@ def main():
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
+            h_eval=state.h,
             V_guess=state.V,
             K_fft=K_fft,
             dt=sim_cfg.dt,

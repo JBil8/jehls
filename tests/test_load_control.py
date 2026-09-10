@@ -37,6 +37,7 @@ def test_augmented_solver_consistency():
         p_guess,
         w_old,
         h_old,
+        h_old,
         V_fixed,
         K_fft,
         0.1,
@@ -69,6 +70,7 @@ def test_augmented_solver_consistency():
     p_load_ctrl, V_load_ctrl, _ = solve_pressure(
         bad_p_guess,
         w_old,
+        h_old,
         h_old,
         bad_V_guess,
         K_fft,
