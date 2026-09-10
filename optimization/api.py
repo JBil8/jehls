@@ -11,7 +11,7 @@ from config import (
 from optimization.loss import create_loss_function
 from optimization.runner import run_single_seed_optimization
 from src.physics.elasticity import precompute_elastic_kernels
-from src.physics.shapes import apply_roughness, generate_base_shape
+from src.physics.shapes import apply_fractal_roughness, generate_base_shape
 from src.utils.cli import build_config, get_parser
 
 jax.config.update("jax_enable_x64", True)
@@ -39,7 +39,9 @@ def run_inverse_design(bounds, injection_fn, objective_fns, num_steps=30, lr=0.0
     X, Y = jnp.meshgrid(x, x, indexing="ij")
 
     base_shape = generate_base_shape(X, Y, shape_cfg)
-    static_shape = apply_roughness(base_shape, X, Y, shape_cfg)
+    static_shape = apply_fractal_roughness(
+        base_shape, X, Y, shape_cfg, jax.random.PRNGKey(0)
+    )
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
     loss_fn = create_loss_function(

@@ -115,7 +115,7 @@ def compute_dynamic_shape(
 
     elif cfg.pattern_type == PatternType.WAVY_RIDGE:
         k = 2.0 * jnp.pi / cfg.wavelength
-        wave = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(k * x_local + cfg.phase_shift))
+        wave = cfg.pattern_amp * (1.0 - jnp.cos(k * x_local + cfg.phase_shift))
         pattern = jnp.where(x_local > 0, wave, 0.0)
 
     elif cfg.pattern_type == PatternType.CHEVRON:

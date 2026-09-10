@@ -21,8 +21,8 @@ def injection_fn(bounded_params, phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape
         pattern_enable=True,
         pattern_type=PatternType.CHEVRON,
         pattern_amp=bounded_params["pattern_amp"],
-        pattern_width=bounded_params["wavelength"],
-        ring_radius=bounded_params["angle"],
+        wavelength=bounded_params["wavelength"],  # Fixed routing
+        angle=bounded_params["angle"],  # Fixed routing
     )
 
     # Prevent interpenetration: raise the starting gap if the pattern protrudes upwards
@@ -36,7 +36,7 @@ if __name__ == "__main__":
     run_inverse_design(
         bounds=BOUNDS,
         injection_fn=injection_fn,
-        objective_fns=get_tribology_friction_objective(),
+        objective_fns=get_tribology_friction_objective(warmup_chunks=2),
         num_steps=50,
         lr=0.1,
     )
