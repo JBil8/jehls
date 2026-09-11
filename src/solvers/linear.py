@@ -134,7 +134,7 @@ def v_cycle(
 
 
 @jax.named_scope("solve_pressure")
-@partial(jax.jit, static_argnames=["maxiter", "grid_cfg"])
+@partial(jax.jit, static_argnames=["maxiter", "grid_cfg", "use_cavitation"])
 def solve_pressure(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
