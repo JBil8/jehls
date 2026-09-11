@@ -6,7 +6,9 @@ import matplotlib.colors as mpcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.utils.cli import get_parser, setup_run_env
+from config import PatternConfig, ShapeConfig
+from src.physics.shapes import compute_dynamic_shape, generate_base_shape
+from src.utils.cli import build_config, get_parser, setup_run_env
 
 
 def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
@@ -21,11 +23,18 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
         D = f["D"][:]
         t = f["time"][:]
         residual = f["residual"][:]
+        x_shift = f["x_shift"][:]
         Fx = f["Fx"][:]
         Fy = f["Fy"][:]
 
         p_snapshots = f["p_snapshots"][:]
         h_snapshots = f["h_snapshots"][:]
+
+    shape_cfg = build_config(args, ShapeConfig)
+    pattern_cfg = build_config(args, PatternConfig)
+
+    X, Y = np.meshgrid(x, x, indexing="ij")
+    base_shape = generate_base_shape(X, Y, shape_cfg)
 
     N_scalars = len(t)
     N_grids = len(p_snapshots)
@@ -75,17 +84,30 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     plt.close(fig)
 
     # 2. Centerline Profiles
-    fig2, axs2 = plt.subplots(2, 1, figsize=(8, 10), sharex=True)
+    fig2, axs2 = plt.subplots(3, 1, figsize=(8, 15), sharex=True)
     grid_indices = np.linspace(0, N_grids - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
         # Map grid index back to scalar index to get the correct timestamp
         idx_scalar = min(int((idx_grid / N_grids) * N_scalars), N_scalars - 1)
+
+        current_x_shift = x_shift[idx_scalar]
+
+        rigid_shape = compute_dynamic_shape(
+            X, Y, base_shape, current_x_shift, pattern_cfg
+        )
+
+        deformation = (
+            h_snapshots[idx_grid, :, mid] - D[idx_scalar] - rigid_shape[:, mid]
+        )
+
         axs2[0].plot(
             x, h_snapshots[idx_grid, :, mid], color=c, label=f"t={t[idx_scalar]:.2f}"
         )
         axs2[1].plot(x, p_snapshots[idx_grid, :, mid], color=c)
+
+        axs2[2].plot(x, deformation, color=c)
 
     axs2[0].set_ylabel("Film Thickness ($h$)")
     axs2[0].grid(True)

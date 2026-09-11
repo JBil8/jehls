@@ -16,6 +16,7 @@ class SimulationState:
     Fx: float = 0.0  # tangential force for tribology mode
     Fy: float = 0.0
     residual: float = 0.0  # residual for convergence monitoring
+    x_shift: float = 0.0  # cumulative slding distance
 
 
 def create_initial_state(

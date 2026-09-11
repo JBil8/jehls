@@ -36,8 +36,8 @@ def create_loss_function(
 
         # Re-evaluate initialization inside the graph using the dynamically
         # adjusted sim_cfg
-        Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
-            sim_cfg, phys_cfg, shape_cfg
+        Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = (
+            get_initialization_arrays(sim_cfg, phys_cfg, shape_cfg)
         )
 
         state = create_initial_state(
@@ -47,6 +47,8 @@ def create_loss_function(
             V_init=V_ini[-1],
             t_init=Time_ini[-1],
         )
+
+        state = state.replace(x_shift=X_shift_ini[-1])
 
         chunk_step_fn = make_chunk_step(
             X, Y, static_shape, pattern_cfg, K_fft, phys_cfg, grid_cfg, sim_cfg

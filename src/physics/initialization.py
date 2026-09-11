@@ -71,4 +71,8 @@ def get_initialization_arrays(
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
-    return Time_ini, Beta_ini, Load_ini, D_ini, V_ini
+    X_shift_init = jnp.concatenate(
+        [jnp.array([0.0]), jnp.cumsum(Beta_ini[:-1] * sim_cfg.dt * 2.0)]
+    )
+
+    return Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_init

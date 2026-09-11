@@ -30,7 +30,7 @@ def make_chunk_step(
         state = carry
 
         current_rigid_shape = compute_dynamic_shape(
-            X, Y, state.t, static_shape, phys_cfg.beta_sliding, pattern_cfg
+            X, Y, static_shape, state.x_shift, pattern_cfg
         )
 
         # =================================================================
@@ -72,12 +72,15 @@ def make_chunk_step(
             D_guess = state.D + V_inter * sim_cfg.dt
             h_guess = D_guess + current_rigid_shape + w_guess_val
 
+            # averaging the old and new geometry for the corrector step
+            h_eval_avg = (state.h + h_guess) / 2.0
+
             # Corrector Solve
             p_final, V_final, final_residual = solve_pressure(
                 p_guess=p_guess,  # Hot-start from Pass 1
                 w_old=state.w,
                 h_old=state.h,
-                h_eval=h_guess,  # Updated conductivity
+                h_eval=h_eval_avg,  # Averaged conductivity
                 V_guess=V_inter,
                 K_fft=K_fft,
                 dt=sim_cfg.dt,
@@ -111,6 +114,7 @@ def make_chunk_step(
 
         D_new = state.D + V_new * sim_cfg.dt
         h_new = D_new + current_rigid_shape + w_new
+        x_shift_new = state.x_shift + 2.0 * phys_cfg.beta_sliding * sim_cfg.dt
 
         mid = grid.N // 2
         hc = h_new[mid, mid]
@@ -135,6 +139,7 @@ def make_chunk_step(
             Force,
             hc,
             hmin,
+            x_shift_new,
         )
 
         state_next = state.replace(
@@ -148,6 +153,7 @@ def make_chunk_step(
             Fx=Fx,
             Fy=Fy,
             residual=final_residual,
+            x_shift=x_shift_new,
         )
         return state_next, history
 

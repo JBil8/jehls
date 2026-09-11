@@ -94,19 +94,18 @@ def apply_fractal_roughness(
     return base_shape + roughness
 
 
-@functools.partial(jax.jit, static_argnums=(5,))
+@functools.partial(jax.jit, static_argnums=(4,))
 def compute_dynamic_shape(
     X: jnp.ndarray,
     Y: jnp.ndarray,
-    t: float,
     base_shape: jnp.ndarray,
-    beta: float,
+    x_shift: float,
     cfg: PatternConfig,
 ) -> jnp.ndarray:
     if not cfg.pattern_enable:
         return base_shape
 
-    shifted_X = X - 2.0 * beta * t
+    shifted_X = X - x_shift
     start_x = cfg.start_x
     x_local = shifted_X - start_x
 

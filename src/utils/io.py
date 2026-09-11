@@ -56,6 +56,7 @@ class StateRecorder:
                 "h_central",
                 "h_minimum",
                 "residual",
+                "x_shift",
             ]
             for key in scalar_keys:
                 f.create_dataset(key, shape=(0,), maxshape=(None,), dtype=float)
@@ -88,6 +89,7 @@ class StateRecorder:
         hc_chunk,
         hmin_chunk,
         res_chunk,
+        x_shift_chunk,
     ):
         data_map = {
             "time": np.asarray(t_chunk),
@@ -99,6 +101,7 @@ class StateRecorder:
             "h_central": np.asarray(hc_chunk),
             "h_minimum": np.asarray(hmin_chunk),
             "residual": np.asarray(res_chunk),
+            "x_shift": np.asarray(x_shift_chunk),
         }
 
         chunk_len = len(data_map["time"])

@@ -1,5 +1,6 @@
 import os
 import time
+from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -68,7 +69,7 @@ def main():
     static_shape = apply_fractal_roughness(base_shape, X, Y, shape_cfg, key)
     K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
-    Time_ini, Beta_ini, Load_ini, D_ini, V_ini = get_initialization_arrays(
+    Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg
     )
     state = create_initial_state(
@@ -90,7 +91,7 @@ def main():
     print(f"Executing {sim_cfg.scenario} initialization phase...")
     for i in range(sim_cfg.NT_ini):
         current_rigid_shape = compute_dynamic_shape(
-            X, Y, Time_ini[i + 1], static_shape, Beta_ini[i + 1], pattern_cfg
+            X, Y, static_shape, X_shift_ini[i], pattern_cfg
         )
 
         current_load = (
@@ -98,6 +99,9 @@ def main():
             if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
             else phys_cfg.target_load
         )
+
+        current_beta = float(Beta_ini[i + 1])
+        current_cfg = replace(phys_cfg, beta_sliding=current_beta)
 
         p_new, V_sol, _ = solve_pressure(
             p_guess=state.p,
@@ -110,7 +114,7 @@ def main():
             dx=grid_cfg.dx,
             stokes=phys_cfg.stokes,
             target_load=current_load,
-            cfg=phys_cfg,
+            cfg=current_cfg,
             grid_cfg=grid_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
@@ -135,6 +139,7 @@ def main():
             V=current_V,
             t=state.t + sim_cfg.dt,
             step=state.step + 1,
+            x_shift=X_shift_ini[i + 1],
         )
 
     # ----------------- MAIN SIMULATION LOOP -----------------
@@ -186,6 +191,7 @@ def main():
             Force_history,
             hc_history,
             hmin_history,
+            x_shift_history,
         ) = history
 
         recorder.record_scalars(
@@ -198,6 +204,7 @@ def main():
             hc_history,
             hmin_history,
             res_history,
+            x_shift_history,
         )
 
         if (chunk_idx % sim_cfg.grid_save_interval == 0) or (
