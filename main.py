@@ -118,9 +118,11 @@ def main():
             grid_cfg=grid_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
+            use_cavitation=getattr(sim_cfg, "use_cavitation", False),
         )
+        if getattr(sim_cfg, "use_cavitation", False):
+            p_new = jnp.maximum(p_new, 0.0)  # Cavitation
 
-        # p_new = jnp.maximum(p_new, 0.0)  # Cavitation
         w_new = compute_deformation(p_new, K_fft)
 
         is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL

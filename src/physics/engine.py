@@ -51,6 +51,7 @@ def make_chunk_step(
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             target_load=phys_cfg.target_load,
+            use_cavitation=getattr(sim_cfg, "use_cavitation", False),
         )
 
         # =================================================================
@@ -91,7 +92,9 @@ def make_chunk_step(
                 tol=sim_cfg.tolerance,
                 maxiter=sim_cfg.max_iter,
                 target_load=phys_cfg.target_load,
+                use_cavitation=getattr(sim_cfg, "use_cavitation", False),
             )
+
         else:
             # Bypass corrector
             p_final = p_guess

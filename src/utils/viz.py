@@ -99,7 +99,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
         )
 
         deformation = (
-            h_snapshots[idx_grid, :, mid] - D[idx_scalar] - rigid_shape[:, mid]
+            h_snapshots[idx_grid, :, mid] - rigid_shape[:, mid] - D[idx_scalar]
         )
 
         axs2[0].plot(
@@ -118,8 +118,8 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
 
     # axs2[0].set_xlim([-1.5, 1.5])
     if mode != "adhesion" and mode != "leidenfrost":
-        axs2[0].set_xlim([-1.5, 1.5])
-        axs2[1].set_xlim([-1.5, 1.5])
+        axs2[0].set_xlim([-L / 2, L / 2])
+        axs2[1].set_xlim([-L / 2, L / 2])
         axs2[0].set_ylim([0, 0.5])
     else:
         axs2[0].set_ylim([0, 1.0])

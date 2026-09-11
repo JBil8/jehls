@@ -205,6 +205,7 @@ class SimulationConfig:
     scenario: str = "impact"
     seed: int = 42
     use_pc: bool = False  # predictor-corrector flag
+    use_cavitation: bool = False  # cavitation flag
 
     def tree_flatten(self):
         # Dynamic
@@ -222,6 +223,7 @@ class SimulationConfig:
             self.scenario,
             self.seed,
             self.use_pc,
+            self.use_cavitation,
         )
         return (children, aux_data)
 
@@ -238,6 +240,7 @@ class SimulationConfig:
             scenario,
             seed,
             use_pc,
+            use_cavitation,
         ) = aux_data
         (initial_gap,) = children
 
@@ -253,4 +256,5 @@ class SimulationConfig:
             scenario=scenario,
             seed=seed,
             use_pc=use_pc,
+            use_cavitation=use_cavitation,
         )

@@ -66,6 +66,10 @@ def generate_context_aware_hash(args) -> str:
     if getattr(args, "use_pc", False):
         hash_dict["use_pc"] = True
 
+    # cavitation Dependency
+    if getattr(args, "use_cavitation", False):
+        hash_dict["use_cavitation"] = True
+
     # Pattern Dependencies
     if getattr(args, "pattern_enable", False):
         hash_dict["pattern_type"] = args.pattern_type

@@ -150,7 +150,15 @@ def solve_pressure(
     grid_cfg: GridConfig,
     tol: float = 1e-6,
     maxiter: int = 500,
+    use_cavitation: bool = False,
 ):
+
+    if cfg.scheme == IntegrationScheme.LOAD_CONTROL and use_cavitation:
+        raise ValueError(
+            "Fatal: Cavitation (half-Sommerfeld) is mathematically incompatible "
+            "with the algebraic pressure splitting used in LOAD_CONTROL."
+        )
+
     N = p_guess.shape[0]
 
     def A_op(p):
@@ -207,5 +215,7 @@ def solve_pressure(
     #     lambda _: None,
     #     operand=None,
     # )
+    if use_cavitation:
+        p_new = jnp.maximum(p_new, 0.0)
 
     return p_new, V_new, final_residual
