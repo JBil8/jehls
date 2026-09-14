@@ -35,7 +35,7 @@ SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # WARNING: N and NT_total have been strictly reduced. 
 # AD graphs store intermediate states for the backward pass. Running N=1024 will instantly OOM on an H100.
 uv run python optimize.py \
-    --scenario tribology \
+--scenario tribology \
     --scheme load_control \
     --stokes 1.0 \
     --shape_type axisymmetric \
@@ -49,4 +49,11 @@ uv run python optimize.py \
     --chunk_size 50 \
     --max_iter 1000 \
     --tolerance 1e-7 \
+    --target_load 2.09 \
+    --beta_sliding 1.0 \
+    --pattern_enable True \
+    --pattern_type chevron \
+    --wavelength 0.5 \
+    --angle 1.4 \
+    --pattern_amp 0.1 \
     --base_dir $SCRATCH_DIR/results > opt.out 2> opt.err
