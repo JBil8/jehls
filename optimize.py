@@ -11,7 +11,7 @@ from optimization.objectives import (
 BOUNDS = {
     "pattern_amp": (0.0, 0.1),
     "wavelength": (1.0, 5.0),
-    "angle": (-jnp.pi / 2, jnp.pi / 2),
+    "angle": (0.0, jnp.pi / 2),
 }
 
 
@@ -36,7 +36,7 @@ if __name__ == "__main__":
     run_inverse_design(
         bounds=BOUNDS,
         injection_fn=injection_fn,
-        objective_fns=get_tribology_friction_objective(warmup_chunks=2),
+        objective_fns=get_tribology_friction_objective(warmup_chunks=14),
         num_steps=50,
         lr=0.1,
     )

@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=opt_ehl
-#SBATCH --partition=h100
+#SBATCH --partition=b200
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=12
 #SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --time=6:00:00
@@ -35,18 +35,18 @@ SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # WARNING: N and NT_total have been strictly reduced. 
 # AD graphs store intermediate states for the backward pass. Running N=1024 will instantly OOM on an H100.
 uv run python optimize.py \
-    --scenario impact \
-    --scheme inertial \
-    --stokes 100.0 \
+    --scenario tribology \
+    --scheme load_control \
+    --stokes 1.0 \
     --shape_type axisymmetric \
     --aspect_ratio 1.0 \
-    --dt 0.002 \
+    --dt 0.01 \
     --L 4.0 \
     --N 512 \
     --n 2.0 \
-    --NT_ini 100 \
-    --NT_total 5000 \
-    --chunk_size 100 \
-    --max_iter 500 \
+    --NT_ini 10 \
+    --NT_total 1500 \
+    --chunk_size 50 \
+    --max_iter 1000 \
     --tolerance 1e-7 \
     --base_dir $SCRATCH_DIR/results > opt.out 2> opt.err
