@@ -14,12 +14,19 @@ figures/
 scripts/
 data_comparison/
 personal_notes/
+.vscode/
 
 # logs
 logs/
 mlruns/
 mlflow.db
-
+.profiling/
 
 # AI
 AGENTS.md
+.serena/
+
+# outputs
+*.png
+
+

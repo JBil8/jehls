@@ -111,9 +111,9 @@ def test_preconditioner_efficiency():
     # Force the solvers to stop early to expose the difference in convergence rate
     restricted_iter = 1000
 
-    p_unprec, _ = jsp_linalg.bicgstab(lin_op, b_true, maxiter=restricted_iter, tol=1e-6)
+    p_unprec, _ = jsp_linalg.cg(lin_op, b_true, maxiter=restricted_iter, tol=1e-6)
 
-    p_prec, _ = jsp_linalg.bicgstab(
+    p_prec, _ = jsp_linalg.cg(
         lin_op, b_true, M=M_inv, maxiter=restricted_iter, tol=1e-6
     )
 

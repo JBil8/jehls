@@ -10,7 +10,7 @@ from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
-from src.solvers.krylov_diagnostics import bicgstab_diag
+from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import v_cycle
 
 jax.config.update("jax_enable_x64", True)
@@ -51,7 +51,7 @@ def solve_pressure_benchmark(
 
     b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
 
-    p_new, info = bicgstab_diag(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+    p_new, info = cg_diagnostic(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
     return p_new, info
 
 

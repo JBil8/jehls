@@ -3,7 +3,7 @@ from functools import partial
 
 import jax
 import jax.numpy as jnp
-from jax.scipy.sparse.linalg import bicgstab
+from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.lubrication import build_conductivity_hierarchy
@@ -100,7 +100,7 @@ def v_cycle(
     K_00_l = (8.0 * dx_l / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
     if level == max_levels - 1:
-        # Coarsest grid exact solve (heavily smoothed)
+        # Coarsest grid 50 iterations of Jacobi smoothing
         return jacobi_smooth(
             jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50
         )
@@ -181,10 +181,10 @@ def solve_pressure(
     if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
         # b0 and bV are explicit source terms; they MUST use h_old
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
-        p0, _ = bicgstab(A_op, b0, **solver_kwargs)
+        p0, _ = cg(A_op, b0, **solver_kwargs)
 
         bV = -dt * jnp.ones_like(h_old)
-        pV, _ = bicgstab(
+        pV, _ = cg(
             A_op, bV, x0=jnp.zeros_like(p_guess), tol=tol, maxiter=maxiter, M=M_op
         )
 
@@ -200,7 +200,7 @@ def solve_pressure(
 
     else:
         b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
-        p_new, _ = bicgstab(A_op, b, **solver_kwargs)
+        p_new, _ = cg(A_op, b, **solver_kwargs)
         V_new = V_guess
 
         residual_vec = b - A_op(p_new)
