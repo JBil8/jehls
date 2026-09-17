@@ -17,7 +17,9 @@ def test_augmented_solver_consistency():
     R = 1.0
     h_old = 0.1 + (X**2 + Y**2) / (2.0 * R)
     w_old = jnp.zeros_like(h_old)
-    k_fft = jnp.ones((2 * N, 2 * N))  # Dummy elastic kernel for test isolation
+
+    # Correct RFFT shape: (2*N, N + 1)
+    k_fft = jnp.ones((2 * N, N + 1))
 
     # =======================================================
     # Phase 1: Kinematic Forward Solve
