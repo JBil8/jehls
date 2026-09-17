@@ -11,10 +11,11 @@ wheels/
 results/
 figures/
 *.csv
-scripts/
 data_comparison/
 personal_notes/
 .vscode/
+scripts/*.pdf
+scripts/*.txt
 
 # logs
 logs/
