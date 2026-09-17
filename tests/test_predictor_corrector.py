@@ -22,7 +22,7 @@ def test_predictor_corrector_near_contact():
     h_old = h_center + (X**2 + Y**2) / (2.0 * R)
     w_old = jnp.zeros_like(h_old)
 
-    K_fft = precompute_elastic_kernels(N, dx)
+    k_fft = precompute_elastic_kernels(N, dx)
 
     cfg = PhysicsConfig(
         scheme=IntegrationScheme.INERTIAL,
@@ -46,7 +46,7 @@ def test_predictor_corrector_near_contact():
         h_old,
         h_old,
         V_fixed,
-        K_fft,
+        k_fft,
         dt,
         dx,
         cfg.stokes,
@@ -54,7 +54,7 @@ def test_predictor_corrector_near_contact():
         cfg,
         grid_cfg,
     )
-    w_pred = compute_deformation(p_pred, K_fft)
+    w_pred = compute_deformation(p_pred, k_fft)
     h_pred = h_old + (V_fixed * dt) + w_pred
 
     # =======================================================
@@ -66,7 +66,7 @@ def test_predictor_corrector_near_contact():
         h_old,
         h_pred,
         V_fixed,
-        K_fft,
+        k_fft,
         dt,
         dx,
         cfg.stokes,
@@ -74,7 +74,7 @@ def test_predictor_corrector_near_contact():
         cfg,
         grid_cfg,
     )
-    w_corr = compute_deformation(p_corr, K_fft)
+    w_corr = compute_deformation(p_corr, k_fft)
     h_corr = h_old + (V_fixed * dt) + w_corr
 
     # =======================================================

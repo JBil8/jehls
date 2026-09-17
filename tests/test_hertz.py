@@ -23,8 +23,8 @@ def test_hertzian_contact_accuracy(N):
     p = jnp.where(R_grid <= 1.0, jnp.sqrt(jnp.maximum(1.0 - R_grid**2, 0.0)), 0.0)
 
     # Compute deformation numerically using the hardcoded 2/pi^2 prefactor
-    K_fft = precompute_elastic_kernels(N, dx)
-    w_num = compute_deformation(p, K_fft)
+    k_fft = precompute_elastic_kernels(N, dx)
+    w_num = compute_deformation(p, k_fft)
 
     # Central deformation is 1.0, and the parabolic curvature is 0.5 * r^2.
     w_ana = 1.0 - 0.5 * R_grid**2

@@ -21,11 +21,11 @@ def compute_scheme_velocity(
     Force,
     phys_cfg: PhysicsConfig,
     dt: float,
-    solver_V=None,
+    solver_v=None,
 ):
     """Velocity update per integration scheme; LOAD_CONTROL takes the solver's V."""
     if scheme == IntegrationScheme.LOAD_CONTROL:
-        return solver_V
+        return solver_v
     elif scheme == IntegrationScheme.INERTIAL:
         net_force = Force - phys_cfg.target_load
         return prev_V + (net_force / phys_cfg.mass) * dt
@@ -40,9 +40,9 @@ def make_chunk_step(
     Y,
     static_shape,
     pattern_cfg: PatternConfig,
-    K_fft,
+    k_fft,
     phys_cfg: PhysicsConfig,
-    grid: GridConfig,
+    grid_cfg: GridConfig,
     sim_cfg: SimulationConfig,
 ):
 
@@ -57,18 +57,18 @@ def make_chunk_step(
         # =================================================================
         # PASS 1: Base Solve (Predictor if PC=True, Final Solve if PC=False)
         # =================================================================
-        p_guess, V_guess, res_guess = solve_pressure(
+        p_guess, v_guess, res_guess = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
             h_eval=state.h,  # Explicit conductivity
-            V_guess=state.V,
-            K_fft=K_fft,
+            v_guess=state.V,
+            k_fft=k_fft,
             dt=sim_cfg.dt,
-            dx=grid.dx,
+            dx=grid_cfg.dx,
             stokes=phys_cfg.stokes,
             cfg=phys_cfg,
-            grid_cfg=grid,
+            grid_cfg=grid_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             target_load=phys_cfg.target_load,
@@ -80,35 +80,35 @@ def make_chunk_step(
         # =================================================================
         if sim_cfg.use_pc:
             # Intermediate Geometry Update
-            w_guess_val = compute_deformation(p_guess, K_fft)
-            V_inter = compute_scheme_velocity(
+            w_guess_val = compute_deformation(p_guess, k_fft)
+            v_inter = compute_scheme_velocity(
                 phys_cfg.scheme,
                 state.V,
-                jnp.sum(p_guess) * grid.dx**2,
+                jnp.sum(p_guess) * grid_cfg.dx**2,
                 phys_cfg,
                 sim_cfg.dt,
-                solver_V=V_guess,
+                solver_v=v_guess,
             )
 
-            D_guess = state.D + V_inter * sim_cfg.dt
-            h_guess = D_guess + current_rigid_shape + w_guess_val
+            d_guess = state.D + v_inter * sim_cfg.dt
+            h_guess = d_guess + current_rigid_shape + w_guess_val
 
             # averaging the old and new geometry for the corrector step
             h_eval_avg = (state.h + h_guess) / 2.0
 
             # Corrector Solve
-            p_final, V_final, final_residual = solve_pressure(
+            p_final, v_final, final_residual = solve_pressure(
                 p_guess=p_guess,  # Hot-start from Pass 1
                 w_old=state.w,
                 h_old=state.h,
                 h_eval=h_eval_avg,  # Averaged conductivity
-                V_guess=V_inter,
-                K_fft=K_fft,
+                v_guess=v_inter,
+                k_fft=k_fft,
                 dt=sim_cfg.dt,
-                dx=grid.dx,
+                dx=grid_cfg.dx,
                 stokes=phys_cfg.stokes,
                 cfg=phys_cfg,
-                grid_cfg=grid,
+                grid_cfg=grid_cfg,
                 tol=sim_cfg.tolerance,
                 maxiter=sim_cfg.max_iter,
                 target_load=phys_cfg.target_load,
@@ -118,30 +118,30 @@ def make_chunk_step(
         else:
             # Bypass corrector
             p_final = p_guess
-            V_final = V_guess
+            v_final = v_guess
             final_residual = res_guess
 
         # =================================================================
         # FINAL KINEMATIC UPDATE
         # =================================================================
-        w_new = compute_deformation(p_final, K_fft)
-        Force = jnp.sum(p_final) * grid.dx**2
-        V_new = compute_scheme_velocity(
-            phys_cfg.scheme, state.V, Force, phys_cfg, sim_cfg.dt, solver_V=V_final
+        w_new = compute_deformation(p_final, k_fft)
+        Force = jnp.sum(p_final) * grid_cfg.dx**2
+        v_new = compute_scheme_velocity(
+            phys_cfg.scheme, state.V, Force, phys_cfg, sim_cfg.dt, solver_v=v_final
         )
 
-        D_new = state.D + V_new * sim_cfg.dt
-        h_new = D_new + current_rigid_shape + w_new
+        d_new = state.D + v_new * sim_cfg.dt
+        h_new = d_new + current_rigid_shape + w_new
         x_shift_new = state.x_shift + 2.0 * phys_cfg.beta_sliding * sim_cfg.dt
 
-        mid = grid.N // 2
+        mid = grid_cfg.N // 2
         hc = h_new[mid, mid]
         hmin = jnp.min(h_new)
 
         Fx, Fy = compute_tangential_forces(
             p_final,
             state.h,
-            grid.dx,
+            grid_cfg.dx,
             phys_cfg.stokes,
             beta_x=phys_cfg.beta_sliding,
             beta_y=0.0,
@@ -149,7 +149,7 @@ def make_chunk_step(
 
         history = ChunkHistory(
             D=state.D,
-            V=V_new,
+            V=v_new,
             Fx=Fx,
             Fy=Fy,
             residual=final_residual,
@@ -164,8 +164,8 @@ def make_chunk_step(
             p=p_final,
             w=w_new,
             h=h_new,
-            D=D_new,
-            V=V_new,
+            D=d_new,
+            V=v_new,
             t=state.t + sim_cfg.dt,
             step=state.step + 1,
             Fx=Fx,

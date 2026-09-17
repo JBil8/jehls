@@ -21,8 +21,8 @@ def solve_pressure_benchmark(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
     h_old: jnp.ndarray,
-    V_guess: float,
-    K_fft: jnp.ndarray,
+    v_guess: float,
+    k_fft: jnp.ndarray,
     dt: float,
     dx: float,
     stokes: float,
@@ -35,7 +35,7 @@ def solve_pressure_benchmark(
     N = p_guess.shape[0]
 
     def A_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, stokes)
+        return apply_linear_operator(p, h_old, k_fft, dt, dx, stokes)
 
     if use_gmg:
         target_coarse_N = 32
@@ -49,7 +49,7 @@ def solve_pressure_benchmark(
     else:
         M_op = None
 
-    b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
+    b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
 
     p_new, info = cg_diagnostic(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
     return p_new, info
@@ -60,7 +60,7 @@ def run_benchmark(num_runs=10):
 
     dt = 0.005
     stokes = 100.0
-    V_guess = -1.0
+    v_guess = -1.0
     cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL)
 
     with open("benchmarks/gmg_scaling_benchmark.csv", "w", newline="") as f:
@@ -80,7 +80,7 @@ def run_benchmark(num_runs=10):
             w_old = jnp.zeros_like(h_old)
             p_guess = jnp.zeros_like(h_old)
 
-            K_fft = precompute_elastic_kernels(N, dx)
+            k_fft = precompute_elastic_kernels(N, dx)
 
             for use_gmg in [False, True]:
                 # Warm-up (Force JIT compilation)
@@ -89,8 +89,8 @@ def run_benchmark(num_runs=10):
                     p_guess,
                     w_old,
                     h_old,
-                    V_guess,
-                    K_fft,
+                    v_guess,
+                    k_fft,
                     dt,
                     dx,
                     stokes,
@@ -116,8 +116,8 @@ def run_benchmark(num_runs=10):
                         p_guess,
                         w_old,
                         h_old,
-                        V_guess,
-                        K_fft,
+                        v_guess,
+                        k_fft,
                         dt,
                         dx,
                         stokes,

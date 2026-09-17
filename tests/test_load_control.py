@@ -17,7 +17,7 @@ def test_augmented_solver_consistency():
     R = 1.0
     h_old = 0.1 + (X**2 + Y**2) / (2.0 * R)
     w_old = jnp.zeros_like(h_old)
-    K_fft = jnp.ones((2 * N, 2 * N))  # Dummy elastic kernel for test isolation
+    k_fft = jnp.ones((2 * N, 2 * N))  # Dummy elastic kernel for test isolation
 
     # =======================================================
     # Phase 1: Kinematic Forward Solve
@@ -39,7 +39,7 @@ def test_augmented_solver_consistency():
         h_old,
         h_old,
         V_fixed,
-        K_fft,
+        k_fft,
         0.1,
         dx,
         cfg_kinematic.stokes,
@@ -63,7 +63,7 @@ def test_augmented_solver_consistency():
     grid_cfg = GridConfig(N=N, L=L)
 
     # Intentionally bad guesses to force the solver to work
-    bad_V_guess = 0.0
+    bad_v_guess = 0.0
     bad_p_guess = jnp.zeros_like(h_old)
 
     # Inject the calculated target_load dynamically
@@ -72,8 +72,8 @@ def test_augmented_solver_consistency():
         w_old,
         h_old,
         h_old,
-        bad_V_guess,
-        K_fft,
+        bad_v_guess,
+        k_fft,
         0.1,
         dx,
         cfg_load.stokes,

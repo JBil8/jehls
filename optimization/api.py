@@ -30,7 +30,7 @@ def run_inverse_design(bounds, injection_fn, objective_fns, num_steps=30, lr=0.0
     pattern_cfg = build_config(args, PatternConfig)
     sim_cfg = build_config(args, SimulationConfig)
 
-    x, X, Y, base_shape, static_shape, K_fft = setup_domain(
+    x, X, Y, base_shape, static_shape, k_fft = setup_domain(
         grid_cfg, shape_cfg, jax.random.PRNGKey(0)
     )
 
@@ -38,7 +38,7 @@ def run_inverse_design(bounds, injection_fn, objective_fns, num_steps=30, lr=0.0
         X,
         Y,
         static_shape,
-        K_fft,
+        k_fft,
         base_phys_cfg=phys_cfg,
         base_grid_cfg=grid_cfg,
         base_sim_cfg=sim_cfg,

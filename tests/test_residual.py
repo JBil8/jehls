@@ -30,7 +30,7 @@ def test_operator_linearity(N):
 
     # Setup fixed geometric state
     h_old = 1.0 + 0.1 * X**2 + 0.1 * Y**2
-    K_fft = precompute_elastic_kernels(N, dx)
+    k_fft = precompute_elastic_kernels(N, dx)
 
     # Generate two random trial pressure fields
     key = jax.random.PRNGKey(0)
@@ -44,11 +44,11 @@ def test_operator_linearity(N):
 
     # Evaluate L(a*p1 + b*p2)
     p_combo = alpha * p1 + beta * p2
-    L_combo = apply_linear_operator(p_combo, h_old, K_fft, dt, dx, stokes)
+    L_combo = apply_linear_operator(p_combo, h_old, k_fft, dt, dx, stokes)
 
     # Evaluate a*L(p1) + b*L(p2)
-    L_p1 = apply_linear_operator(p1, h_old, K_fft, dt, dx, stokes)
-    L_p2 = apply_linear_operator(p2, h_old, K_fft, dt, dx, stokes)
+    L_p1 = apply_linear_operator(p1, h_old, k_fft, dt, dx, stokes)
+    L_p2 = apply_linear_operator(p2, h_old, k_fft, dt, dx, stokes)
     combo_L = alpha * L_p1 + beta * L_p2
 
     # Compare

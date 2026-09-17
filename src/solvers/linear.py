@@ -142,8 +142,8 @@ def solve_pressure(
     w_old: jnp.ndarray,
     h_old: jnp.ndarray,
     h_eval: jnp.ndarray,
-    V_guess: float,
-    K_fft: jnp.ndarray,
+    v_guess: float,
+    k_fft: jnp.ndarray,
     dt: float,
     dx: float,
     stokes: float,
@@ -165,7 +165,7 @@ def solve_pressure(
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
-        return apply_linear_operator(p, h_eval, K_fft, dt, dx, stokes)
+        return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
 
     pts_near_contact = PTS_NEAR_CONTACT
     ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)
@@ -193,17 +193,17 @@ def solve_pressure(
         load0 = jnp.sum(p0) * (dx * dx)
         loadV = jnp.sum(pV) * (dx * dx)
 
-        V_new = (target_load - load0) / loadV
-        p_new = p0 + V_new * pV
+        v_new = (target_load - load0) / loadV
+        p_new = p0 + v_new * pV
 
-        b = build_rhs(w_old, V_new, dt, h_old=h_old, dx=dx, cfg=cfg)
+        b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg)
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
 
     else:
-        b = build_rhs(w_old, V_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
+        b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
         p_new, _ = cg(A_op, b, **solver_kwargs)
-        V_new = V_guess
+        v_new = v_guess
 
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
@@ -211,4 +211,4 @@ def solve_pressure(
     if use_cavitation:
         p_new = jnp.maximum(p_new, 0.0)
 
-    return p_new, V_new, final_residual
+    return p_new, v_new, final_residual

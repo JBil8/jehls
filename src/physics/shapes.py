@@ -20,8 +20,8 @@ def generate_base_shape(
     elif cfg.shape_type == ShapeType.LOBE:
         theta = jnp.arctan2(Y, X)
         R = jnp.sqrt(X**2 + Y**2)
-        R_mod = R * (1.0 + cfg.A_lobs * jnp.cos(cfg.n_lobs * theta))
-        return 0.5 * (R_mod**cfg.n)
+        r_mod = R * (1.0 + cfg.A_lobs * jnp.cos(cfg.n_lobs * theta))
+        return 0.5 * (r_mod**cfg.n)
     elif cfg.shape_type == ShapeType.FLAT:
         return jnp.zeros_like(X)
     else:

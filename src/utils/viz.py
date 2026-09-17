@@ -37,8 +37,8 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     X, Y = np.meshgrid(x, x, indexing="ij")
     base_shape = generate_base_shape(X, Y, shape_cfg)
 
-    N_scalars = len(t)
-    N_grids = len(p_snapshots)
+    n_scalars = len(t)
+    n_grids = len(p_snapshots)
 
     # 1. Macroscopic Histories
     fig, axs = plt.subplots(4, 2, figsize=(10, 12), sharex=True)
@@ -86,12 +86,12 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
     # 2. Centerline Profiles
     fig2, axs2 = plt.subplots(3, 1, figsize=(8, 15), sharex=True)
-    grid_indices = np.linspace(0, N_grids - 1, 10, dtype=int)
+    grid_indices = np.linspace(0, n_grids - 1, 10, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
         # Map grid index back to scalar index to get the correct timestamp
-        idx_scalar = min(int((idx_grid / N_grids) * N_scalars), N_scalars - 1)
+        idx_scalar = min(int((idx_grid / n_grids) * n_scalars), n_scalars - 1)
 
         current_x_shift = x_shift[idx_scalar]
 
@@ -151,11 +151,11 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         idx_scalar = np.argmin(Force)
         title_str = "Maximum Suction"
     else:
-        idx_scalar = N_scalars - 1
+        idx_scalar = n_scalars - 1
         title_str = "Steady State"
 
     # Map the scalar condition index to the nearest saved grid index
-    idx_grid = min(int((idx_scalar / N_scalars) * N_grids), N_grids - 1)
+    idx_grid = min(int((idx_scalar / n_scalars) * n_grids), n_grids - 1)
     print(f"Selected t={t[idx_scalar]:.3f} (grid {idx_grid}) for 2D visualization.")
     fig3, axs3 = plt.subplots(1, 3, figsize=(18, 5))
     extent = [-L / 2, L / 2, -L / 2, L / 2]

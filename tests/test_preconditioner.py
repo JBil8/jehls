@@ -89,7 +89,7 @@ def test_preconditioner_efficiency():
     D = 0.1
     alpha = 0.5  # Axisymmetric
 
-    K_fft = precompute_elastic_kernels(N, dx)
+    k_fft = precompute_elastic_kernels(N, dx)
 
     # The True Physical Gap and Pressure
     R = jnp.sqrt(X**2 + (alpha * Y) ** 2)
@@ -100,7 +100,7 @@ def test_preconditioner_efficiency():
 
     # Construct Operators
     def lin_op(p):
-        return apply_linear_operator(p, h_old, K_fft, dt, dx, St)
+        return apply_linear_operator(p, h_old, k_fft, dt, dx, St)
 
     b_true = lin_op(p_exact)
 

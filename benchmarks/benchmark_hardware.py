@@ -29,7 +29,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
 
     with jax.default_device(device):
         dx = 4.0 / N
-        K_fft = precompute_elastic_kernels(N, dx)
+        k_fft = precompute_elastic_kernels(N, dx)
 
         p_guess = jnp.zeros((N, N))
         w_old = jnp.zeros((N, N))
@@ -45,7 +45,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
             h_old,
             h_old,
             -1.0,
-            K_fft,
+            k_fft,
             0.0005,
             dx,
             1000.0,
@@ -66,7 +66,7 @@ def run_benchmark(N: int, device_type: str, out_file: str):
                 h_old,
                 h_old,
                 -1.0,
-                K_fft,
+                k_fft,
                 0.0005,
                 dx,
                 1000.0,

@@ -32,7 +32,7 @@ class StateRecorder:
         sim_cfg=None,
     ):
         self.filename = filename
-        self.grid = grid_cfg
+        self.grid_cfg = grid_cfg
 
         print(f"Initializing HDF5 stream at {self.filename}...")
 

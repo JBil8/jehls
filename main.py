@@ -41,7 +41,7 @@ def main():
     sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
-    _x, X, Y, _base_shape, static_shape, K_fft = setup_domain(
+    _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
         grid_cfg, shape_cfg, jax.random.PRNGKey(sim_cfg.seed)
     )
 
@@ -57,7 +57,7 @@ def main():
 
     # ----------------- INITIALIZATION PHASE -----------------
     state = run_initialization_phase(
-        X, Y, static_shape, K_fft, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
+        X, Y, static_shape, k_fft, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
     )
 
     # ----------------- MAIN SIMULATION LOOP -----------------
@@ -65,7 +65,7 @@ def main():
     print(f"Compiling {platform} chunk loop...")
     chunk_step_fn = jax.jit(
         make_chunk_step(
-            X, Y, static_shape, pattern_cfg, K_fft, phys_cfg, grid_cfg, sim_cfg
+            X, Y, static_shape, pattern_cfg, k_fft, phys_cfg, grid_cfg, sim_cfg
         )
     )
 

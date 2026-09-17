@@ -29,8 +29,8 @@ def setup_domain(grid_cfg: GridConfig, shape_cfg: ShapeConfig, rng_key):
     x, X, Y = grid_coords(grid_cfg)
     base_shape = generate_base_shape(X, Y, shape_cfg)
     static_shape = apply_fractal_roughness(base_shape, X, Y, shape_cfg, rng_key)
-    K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
-    return x, X, Y, base_shape, static_shape, K_fft
+    k_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
+    return x, X, Y, base_shape, static_shape, k_fft
 
 
 def get_initialization_arrays(
@@ -45,75 +45,75 @@ def get_initialization_arrays(
     scenario = sim_cfg.scenario
     safety_buffer = 1.5 * shape_cfg.roughness_amp if shape_cfg.add_roughness else 0.0
     t1 = -sim_cfg.NT_ini * sim_cfg.dt
-    Time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
+    time_ini = jnp.linspace(t1, 0.0, sim_cfg.NT_ini + 1, dtype=jnp.float64)
 
     if scenario == "impact":
-        Beta_ini = phys_cfg.beta_sliding * (1.0 - Time_ini / t1)
+        beta_ini = phys_cfg.beta_sliding * (1.0 - time_ini / t1)
 
-        Load_ini = jnp.zeros_like(Time_ini)
-        D_ini = (sim_cfg.initial_gap + safety_buffer) - (
-            Time_ini - (Time_ini**2) / (2.0 * t1)
+        load_ini = jnp.zeros_like(time_ini)
+        d_ini = (sim_cfg.initial_gap + safety_buffer) - (
+            time_ini - (time_ini**2) / (2.0 * t1)
         )
-        V_ini = -1.0 + Time_ini / t1
+        v_ini = -1.0 + time_ini / t1
 
     elif scenario in ("tribology", "leidenfrost"):
-        D_start = sim_cfg.initial_gap + safety_buffer
-        D_ini = jnp.full_like(Time_ini, D_start)
-        V_ini = jnp.zeros_like(Time_ini)
+        d_start = sim_cfg.initial_gap + safety_buffer
+        d_ini = jnp.full_like(time_ini, d_start)
+        v_ini = jnp.zeros_like(time_ini)
 
-        NT_load = sim_cfg.NT_ini // 2
-        NT_slide = sim_cfg.NT_ini - NT_load
+        nt_load = sim_cfg.NT_ini // 2
+        nt_slide = sim_cfg.NT_ini - nt_load
 
-        load_ramp = jnp.linspace(0.0, phys_cfg.target_load, NT_load, endpoint=False)
-        beta_zero = jnp.zeros(NT_load)
-        load_steady = jnp.full(NT_slide + 1, phys_cfg.target_load)
+        load_ramp = jnp.linspace(0.0, phys_cfg.target_load, nt_load, endpoint=False)
+        beta_zero = jnp.zeros(nt_load)
+        load_steady = jnp.full(nt_slide + 1, phys_cfg.target_load)
 
         target_beta = phys_cfg.beta_sliding
-        beta_ramp = jnp.linspace(0.0, target_beta, NT_slide + 1)
+        beta_ramp = jnp.linspace(0.0, target_beta, nt_slide + 1)
 
-        Load_ini = jnp.concatenate([load_ramp, load_steady])
-        Beta_ini = jnp.concatenate([beta_zero, beta_ramp])
+        load_ini = jnp.concatenate([load_ramp, load_steady])
+        beta_ini = jnp.concatenate([beta_zero, beta_ramp])
 
     elif scenario == "adhesion":
-        Beta_ini = jnp.zeros_like(Time_ini)
-        Load_ini = jnp.zeros_like(Time_ini)
+        beta_ini = jnp.zeros_like(time_ini)
+        load_ini = jnp.zeros_like(time_ini)
 
         # Steady-gap start so fluid and elastic fields equilibrate before pulling
-        D_start = sim_cfg.initial_gap + safety_buffer
-        D_ini = jnp.full_like(Time_ini, D_start)
-        V_ini = jnp.zeros_like(Time_ini)
+        d_start = sim_cfg.initial_gap + safety_buffer
+        d_ini = jnp.full_like(time_ini, d_start)
+        v_ini = jnp.zeros_like(time_ini)
 
     elif scenario == "steady_sliding":
         # Wu's steady-state indentation parameter (h0/h_infty = -0.1)
-        D_start = sim_cfg.initial_gap + safety_buffer
-        D_target = -1.0  # Target indentation
+        d_start = sim_cfg.initial_gap + safety_buffer
+        d_target = -1.0  # Target indentation
 
         # Ramp vertical position downward so pressure builds elastic deflection
-        D_ini = jnp.linspace(D_start, D_target, sim_cfg.NT_ini + 1)
-        V_ini = jnp.full_like(
-            Time_ini, (D_target - D_start) / (sim_cfg.NT_ini * sim_cfg.dt)
+        d_ini = jnp.linspace(d_start, d_target, sim_cfg.NT_ini + 1)
+        v_ini = jnp.full_like(
+            time_ini, (d_target - d_start) / (sim_cfg.NT_ini * sim_cfg.dt)
         )
-        Load_ini = jnp.zeros_like(Time_ini)
+        load_ini = jnp.zeros_like(time_ini)
 
         # Ramp sliding velocity
         target_beta = phys_cfg.beta_sliding
-        Beta_ini = jnp.linspace(0.0, target_beta, sim_cfg.NT_ini + 1)
+        beta_ini = jnp.linspace(0.0, target_beta, sim_cfg.NT_ini + 1)
 
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
-    X_shift_init = jnp.concatenate(
-        [jnp.array([0.0]), jnp.cumsum(Beta_ini[:-1] * sim_cfg.dt * 2.0)]
+    x_shift_ini = jnp.concatenate(
+        [jnp.array([0.0]), jnp.cumsum(beta_ini[:-1] * sim_cfg.dt * 2.0)]
     )
 
-    return Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_init
+    return time_ini, beta_ini, load_ini, d_ini, v_ini, x_shift_ini
 
 
 def run_initialization_phase(
     X,
     Y,
     static_shape,
-    K_fft,
+    k_fft,
     grid_cfg: GridConfig,
     phys_cfg: PhysicsConfig,
     shape_cfg: ShapeConfig,
@@ -124,11 +124,11 @@ def run_initialization_phase(
     Runs the startup steps that ramp impact / sliding conditions before the
     jitted chunk loop is entered.
     """
-    Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = get_initialization_arrays(
+    time_ini, beta_ini, load_ini, d_ini, v_ini, x_shift_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg
     )
     state = create_initial_state(
-        grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
+        grid_cfg, static_shape, d_init=d_ini[0], v_init=v_ini[0], t_init=time_ini[0]
     )
 
     print(f"Executing {sim_cfg.scenario} initialization phase...")
@@ -136,21 +136,21 @@ def run_initialization_phase(
 
     for i in range(sim_cfg.NT_ini):
         current_rigid_shape = compute_dynamic_shape(
-            X, Y, static_shape, X_shift_ini[i], pattern_cfg
+            X, Y, static_shape, x_shift_ini[i], pattern_cfg
         )
 
         current_load = (
-            float(Load_ini[i + 1]) if is_load_control else phys_cfg.target_load
+            float(load_ini[i + 1]) if is_load_control else phys_cfg.target_load
         )
-        current_cfg = replace(phys_cfg, beta_sliding=float(Beta_ini[i + 1]))
+        current_cfg = replace(phys_cfg, beta_sliding=float(beta_ini[i + 1]))
 
-        p_new, V_sol, _ = solve_pressure(
+        p_new, v_sol, _ = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
             h_eval=state.h,  # Explicit conductivity
-            V_guess=state.V,
-            K_fft=K_fft,
+            v_guess=state.V,
+            k_fft=k_fft,
             dt=sim_cfg.dt,
             dx=grid_cfg.dx,
             stokes=phys_cfg.stokes,
@@ -162,24 +162,24 @@ def run_initialization_phase(
             use_cavitation=sim_cfg.use_cavitation,
         )
 
-        w_new = compute_deformation(p_new, K_fft)
+        w_new = compute_deformation(p_new, k_fft)
 
-        current_V = V_sol if is_load_control else V_ini[i + 1]
-        current_D = (
-            (state.D + current_V * sim_cfg.dt) if is_load_control else D_ini[i + 1]
+        current_v = v_sol if is_load_control else v_ini[i + 1]
+        current_d = (
+            (state.D + current_v * sim_cfg.dt) if is_load_control else d_ini[i + 1]
         )
 
-        h_new = current_D + current_rigid_shape + w_new
+        h_new = current_d + current_rigid_shape + w_new
 
         state = state.replace(
             p=p_new,
             w=w_new,
             h=h_new,
-            D=current_D,
-            V=current_V,
+            D=current_d,
+            V=current_v,
             t=state.t + sim_cfg.dt,
             step=state.step + 1,
-            x_shift=X_shift_ini[i + 1],
+            x_shift=x_shift_ini[i + 1],
         )
 
     return state

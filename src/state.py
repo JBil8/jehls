@@ -38,22 +38,22 @@ class SimulationState:
 
 
 def create_initial_state(
-    grid: GridConfig,
+    grid_cfg: GridConfig,
     rigid_shape: jnp.ndarray,
-    D_init: float,
-    V_init: float,
+    d_init: float,
+    v_init: float,
     t_init: float = 0.0,
 ) -> SimulationState:
     """
     Initializes the PyTree state. All arrays are explicitly sized and typed.
     The gap thickness incorporates the precomputed macroscopic shape and roughness.
     """
-    N = grid.N
+    N = grid_cfg.N
 
     p0 = jnp.zeros((N, N), dtype=jnp.float64)
     w0 = jnp.zeros((N, N), dtype=jnp.float64)
 
     # Gap thickness h is the sum of the rigid geometry, current gap D, and deformation
-    h0 = D_init + rigid_shape + w0
+    h0 = d_init + rigid_shape + w0
 
-    return SimulationState(p=p0, w=w0, h=h0, D=D_init, V=V_init, t=t_init, step=0)
+    return SimulationState(p=p0, w=w0, h=h0, D=d_init, V=v_init, t=t_init, step=0)

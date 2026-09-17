@@ -113,17 +113,17 @@ def compute_tangential_forces(
     dA = dx * dx
 
     # Form Drag (Pressure projected onto topography gradients)
-    Fx_form = jnp.sum(p * dh_dx) * dA
-    Fy_form = jnp.sum(p * dh_dy) * dA
+    fx_form = jnp.sum(p * dh_dx) * dA
+    fy_form = jnp.sum(p * dh_dy) * dA
 
     # Viscous Shear (Couette + Poiseuille)
     tau_x = (beta_x / (6.0 * stokes * h)) + 0.5 * h * dp_dx
     tau_y = (beta_y / (6.0 * stokes * h)) + 0.5 * h * dp_dy
 
-    Fx_visc = jnp.sum(tau_x) * dA
-    Fy_visc = jnp.sum(tau_y) * dA
+    fx_visc = jnp.sum(tau_x) * dA
+    fy_visc = jnp.sum(tau_y) * dA
 
-    return Fx_form + Fx_visc, Fy_form + Fy_visc
+    return fx_form + fx_visc, fy_form + fy_visc
 
 
 @jit

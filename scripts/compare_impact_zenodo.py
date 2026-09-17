@@ -77,8 +77,8 @@ def main():
             idx_max = np.argmin(D)
             h_snaps = f["h_snapshots"]
             p_snaps = f["p_snapshots"]
-            N_grids = h_snaps.shape[0]
-            grid_idx = min(int((idx_max / max(1, len(t))) * N_grids), N_grids - 1)
+            n_grids = h_snaps.shape[0]
+            grid_idx = min(int((idx_max / max(1, len(t))) * n_grids), n_grids - 1)
 
             x_grid = f["x_grid"][:]
             mid = len(x_grid) // 2

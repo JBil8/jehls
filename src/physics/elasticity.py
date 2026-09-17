@@ -15,11 +15,11 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     """
     Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
     """
-    N_pad = 2 * N
+    n_pad = 2 * N
 
     # Create wrap-around coordinates for the FFT
-    coords = jnp.arange(N_pad)
-    x = jnp.where(coords < N, coords * dx, (coords - N_pad) * dx)
+    coords = jnp.arange(n_pad)
+    x = jnp.where(coords < N, coords * dx, (coords - n_pad) * dx)
     X, Y = jnp.meshgrid(x, x, indexing="ij")
     R = jnp.sqrt(X**2 + Y**2)
 
@@ -27,15 +27,15 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     origin_val = 4.0 * dx * jnp.log(1.0 + jnp.sqrt(2.0))
 
     # Evaluate 1/r everywhere else
-    K_spatial = jnp.where(R == 0, origin_val, dx**2 / R)
+    k_spatial = jnp.where(R == 0, origin_val, dx**2 / R)
 
     # Store the FFT
-    return jnp.fft.fft2(K_spatial)
+    return jnp.fft.fft2(k_spatial)
 
 
 @named_scope("compute_deformation")
 @jit
-def compute_deformation(p: jnp.ndarray, K_fft: jnp.ndarray) -> jnp.ndarray:
+def compute_deformation(p: jnp.ndarray, k_fft: jnp.ndarray) -> jnp.ndarray:
     """
     Computes elastic deformation via zero-padded convolution.
     """
@@ -45,7 +45,7 @@ def compute_deformation(p: jnp.ndarray, K_fft: jnp.ndarray) -> jnp.ndarray:
     p_pad = jnp.pad(p, ((0, N), (0, N)), mode="constant")
 
     # Convolution theorem
-    w_pad = jnp.fft.ifft2(jnp.fft.fft2(p_pad) * K_fft)
+    w_pad = jnp.fft.ifft2(jnp.fft.fft2(p_pad) * k_fft)
 
     # Extract the physical N x N domain
     w = jnp.real(w_pad[:N, :N]) * (2.0 / jnp.pi**2)
