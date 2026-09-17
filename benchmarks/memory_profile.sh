@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --gres=gpu:1
-#SBATCH --time=01:00:00
+#SBATCH --time=02:00:00
 #SBATCH --output=benchmarks/mem_scale_%j.out
 
 module purge
@@ -17,21 +17,58 @@ export JAX_PLATFORM_NAME=cuda
 export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
-echo "Grid Size (N) | Peak VRAM (MiB)"
+sweep_dir=$(pwd)
+
+# Peak VRAM of one isolated run: launches the command with a background
+# nvidia-smi logger (100 ms polls) and prints the observed peak MiB, or
+# "CRASH (Likely OOM)" if the command failed.
+measure_one() {
+    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounit \
+        -lms 100 > "$sweep_dir/.peak_log" &
+    local SMI_PID=$!
+    "$@" > /dev/null 2>&1
+    local STATUS=$?
+    kill $SMI_PID 2>/dev/null
+    wait $SMI_PID 2>/dev/null || true
+    if [ $STATUS -ne 0 ]; then
+        echo "CRASH (Likely OOM)"
+    else
+        sort -nr "$sweep_dir/.peak_log" | head -n 1
+    fi
+}
+
+# Cases share the same few-steps / chunk_size flags so the peak VRAM columns
+# are directly comparable:
+#   impact_fwd  : forward-only inertial impact
+#   tribo_pc_fwd: forward-only load-control tribology with predictor-corrector
+#   opt_impact  : one-step inverse design for impact (whole loss+grad program);
+#                 restricted to N <= 2048 because compile time of the unrolled
+#                 AD program becomes prohibitive at the top end.
+
+FRONT_N=(128 256 512 1024 2048 4096 8192)
+OPT_N=(128 256 512 1024 2048)
+
+set +e
+
+echo "case | N | Peak VRAM (MiB)"
 echo "---------------------------------"
 
-# Iterate through resolution scales
-for N in 128 256 512 1024 2048 4096 8192; do
-    LOG_FILE="mem_n${N}.log"
-    
-    # Poll GPU memory every 100ms in the background
-    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 100 > $LOG_FILE &
-    SMI_PID=$!
+for N in "${FRONT_N[@]}"; do
+    printf "impact_fwd | %s | %s\n" "$N" "$(measure_one uv run python main.py \
+        --scenario impact \
+        --scheme inertial \
+        --stokes 1000.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --chunk_size 50)"
+done
 
-    # Run minimal simulation to trigger JIT compilation and one chunk execution.
-    # We disable exit-on-error (set +e) temporarily so an OOM at N=8192 doesn't kill the bash script.
-    set +e
-    uv run python main.py \
+for N in "${FRONT_N[@]}"; do
+    printf "tribo_pc_fwd | %s | %s\n" "$N" "$(measure_one uv run python main.py \
         --scenario tribology \
         --scheme load_control \
         --stokes 1.0 \
@@ -44,35 +81,22 @@ for N in 128 256 512 1024 2048 4096 8192; do
         --beta_sliding 1.0 \
         --target_load 2.09 \
         --use_pc True \
-        --chunk_size 100 > /dev/null 2>&1
-    STATUS=$?
-    set -e
-
-    # Stop the memory logger
-    kill $SMI_PID
-    wait $SMI_PID 2>/dev/null || true
-
-    # Evaluate results
-    if [ $STATUS -ne 0 ]; then
-        echo "$N | CRASH (Likely OOM)"
-    else
-        PEAK=$(sort -nr $LOG_FILE | head -n 1)
-        echo "$N | $PEAK"
-    fi
-
-    rm -f $LOG_FILE
+        --chunk_size 50)"
 done
 
+for N in "${OPT_N[@]}"; do
+    printf "opt_impact | %s | %s\n" "$N" "$(measure_one uv run python benchmarks/benchmark_opt.py \
+        --scenario impact \
+        --scheme inertial \
+        --stokes 1000.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --chunk_size 50)"
+done
 
-# for the impact case use
-
-#         --scenario impact \
-#         --scheme inertial \
-#         --stokes 1.0 \
-#         --shape_type axisymmetric \
-#         --dt 0.001 \
-#         --L 4.0 \
-#         --N $N \
-#         --NT_ini 2 \
-#         --NT_total 100 \
-#         --chunk_size 100 > /dev/null 2>&1
+set -e
+rm -f "$sweep_dir/.peak_log"
