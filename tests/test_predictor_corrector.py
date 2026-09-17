@@ -82,15 +82,15 @@ def test_predictor_corrector_near_contact():
     # =======================================================
 
     # Mathematical divergence
-    # The pressure fields must differ wildly because the conductivity dropped by orders of magnitude.
+    # Pressure fields must differ wildly: the conductivity dropped orders of magnitude.
     max_p_diff = jnp.max(jnp.abs(p_corr - p_pred))
     assert max_p_diff > 0.1, (
         f"Corrector failed to adjust pressure in severe squeeze. Max diff: {max_p_diff}"
     )
 
     # Elastic Feedback Check
-    # Because the corrector generates much higher pressure, it must cause more elastic deformation.
-    # Therefore, the corrector's minimum gap must be physically wider than the predictor's.
+    # The corrector produces higher pressure and thus more elastic deformation,
+    # so its minimum gap must be physically wider than the predictor's.
     assert jnp.min(h_corr) > jnp.min(h_pred), (
         "Corrector failed to prevent gap closure via elastic deformation."
     )

@@ -20,7 +20,7 @@ jax.config.update("jax_enable_x64", True)
 @pytest.mark.parametrize("N", [256, 512, 1024])
 def test_reynolds_divergence_analytical(N):
     """
-    Verifies the conservative finite-volume Reynolds divergence against an exact analytical solution.
+    Verifies the finite-volume Reynolds divergence against an exact analytical solution.
     """
     L = 2.0
     dx = L / N
@@ -109,7 +109,8 @@ def test_couette_term_linear_wedge():
 
     # Assert interior nodes match perfectly
     assert jnp.allclose(couette[1:-1, 1:-1], expected_value, rtol=1e-6), (
-        f"Couette term test failed. Expected {expected_value}, got {couette[1:-1, 1:-1]}"
+        f"Couette term test failed. Expected {expected_value}, "
+        f"got {couette[1:-1, 1:-1]}"
     )
 
 
@@ -150,10 +151,11 @@ def test_tangential_force_computation():
 
     F_x_expected = form_expected + couette_expected + poiseuille_expected
 
-    # Tolerance must accommodate numerical integration error (Riemann sum vs analytical integral)
+    # Tolerance must absorb numerical integration error (Riemann sum vs analytic)
     tolerance = 1e-3
     assert jnp.isclose(F_x_computed, F_x_expected, rtol=tolerance), (
-        f"Tangential force test failed. Expected {F_x_expected:.4f}, got {F_x_computed:.4f}"
+        f"Tangential force test failed. Expected {F_x_expected:.4f}, "
+        f"got {F_x_computed:.4f}"
     )
 
 

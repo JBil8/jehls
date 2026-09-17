@@ -45,7 +45,7 @@ def test_cg_unconditioned(linear_system):
     assert jnp.allclose(x_solve, x_true, atol=1e-6)
 
     # Verify diagnostics dictionary
-    assert info["converged"] == True
+    assert info["converged"]
     assert info["iterations"] > 0
     assert info["rel_residual"] <= tol
 
@@ -69,7 +69,7 @@ def test_cg_preconditioned(linear_system):
     x_solve, info_prec = cg_diagnostic(A_op, b, tol=1e-8, M=M_op)
 
     assert jnp.allclose(x_solve, x_true, atol=1e-6)
-    assert info_prec["converged"] == True
+    assert info_prec["converged"]
 
     print(f"Unconditioned iterations: {info_base['iterations']}")
     print(f"Preconditioned iterations: {info_prec['iterations']}")

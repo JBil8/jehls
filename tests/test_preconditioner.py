@@ -105,7 +105,9 @@ def test_preconditioner_efficiency():
     b_true = lin_op(p_exact)
 
     M_diag = compute_jacobi_preconditioner(h_old, dt, dx, St)
-    M_inv = lambda x: x / M_diag
+
+    def M_inv(x):
+        return x / M_diag
 
     # Iteration Starvation
     # Force the solvers to stop early to expose the difference in convergence rate

@@ -83,7 +83,8 @@ def run_benchmark(N: int, device_type: str, out_file: str):
 
         # Log to terminal
         print(
-            f"{device_type.upper():<5} | {N:<4}x{N:<4} | Threads: {threads:<3} | {avg_time:.4f} s"
+            f"{device_type.upper():<5} | {N:<4}x{N:<4} | Threads: {threads:<3}"
+            f" | {avg_time:.4f} s"
         )
 
         # Append to file

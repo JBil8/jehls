@@ -83,8 +83,6 @@ def run_benchmark(num_runs=10):
             K_fft = precompute_elastic_kernels(N, dx)
 
             for use_gmg in [False, True]:
-                mode = "GMG Preconditioned" if use_gmg else "Unconditioned"
-
                 # Warm-up (Force JIT compilation)
                 t0_jit = time.time()
                 _p, _info = solve_pressure_benchmark(
@@ -112,7 +110,7 @@ def run_benchmark(num_runs=10):
 
                 # Timed Execution Loop
                 total_time = 0.0
-                for i in range(num_runs):
+                for _ in range(num_runs):
                     t0_run = time.time()
                     p_new, info = solve_pressure_benchmark(
                         p_guess,

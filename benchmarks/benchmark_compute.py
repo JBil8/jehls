@@ -43,7 +43,8 @@ def run_compute_bench(N: int, device_type: str, out_file: str):
         avg_time = (end - start) / runs
 
         print(
-            f"{device_type.upper():<5} | N={N:<5} | Threads: {threads:<3} | {avg_time:.4f} s"
+            f"{device_type.upper():<5} | N={N:<5} | Threads: {threads:<3}"
+            f" | {avg_time:.4f} s"
         )
 
         file_exists = os.path.isfile(out_file)
