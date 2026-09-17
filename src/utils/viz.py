@@ -11,7 +11,8 @@ from src.physics.shapes import compute_dynamic_shape, generate_base_shape
 from src.utils.cli import build_config, get_parser, setup_run_env
 
 
-def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
+def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> None:
+    L = args.L
     with h5py.File(h5_file, "r") as f:
         x = f["x_grid"][:]
         mid = len(x) // 2
@@ -155,9 +156,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
 
     # Map the scalar condition index to the nearest saved grid index
     idx_grid = min(int((idx_scalar / N_scalars) * N_grids), N_grids - 1)
-    print(
-        f"Selected snapshot at t={t[idx_scalar]:.3f} (grid index {idx_grid}) for 2D visualization."
-    )
+    print(f"Selected t={t[idx_scalar]:.3f} (grid {idx_grid}) for 2D visualization.")
     fig3, axs3 = plt.subplots(1, 3, figsize=(18, 5))
     extent = [-L / 2, L / 2, -L / 2, L / 2]
 
@@ -169,9 +168,8 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str = "impact"):
     dp_dx, dp_dy = np.gradient(p_snap, dx, dx)
 
     # Compute flux vectors (sliding is in the x-direction)
-    # Default to 0.0 if not provided
-    beta_sliding = getattr(args, "beta_sliding", 0.0)
-    stokes = getattr(args, "stokes", 100.0)
+    beta_sliding = args.beta_sliding
+    stokes = args.stokes
     qx = -stokes * h_snap**3 * dp_dx + beta_sliding * h_snap
     qy = -stokes * h_snap**3 * dp_dy
     q_mag = np.sqrt(qx**2 + qy**2)
@@ -240,6 +238,4 @@ if __name__ == "__main__":
         print(f"Error: No simulation data found at {data_file}")
         sys.exit(1)
 
-    L = args.L if hasattr(args, "L") else 3.0
-    scenario = args.scenario if hasattr(args, "scenario") else "impact"
-    plot_simulation_results(data_file, target_dir, mode=scenario)
+    plot_simulation_results(data_file, target_dir, mode=args.scenario, args=args)

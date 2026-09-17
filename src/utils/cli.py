@@ -161,7 +161,7 @@ def build_config(args, config_class):
 
 
 def setup_run_env(args) -> str:
-    """Builds a unique hierarchical output directory using a context-aware config hash."""
+    """Builds a unique hierarchical output directory using a config hash."""
 
     # Generate the 6-character hash using the strict physical context
     short_hash = generate_context_aware_hash(args)[:6]

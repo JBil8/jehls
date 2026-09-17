@@ -4,6 +4,8 @@ from enum import Enum
 import h5py
 import numpy as np
 
+from src.utils.grid import grid_coords
+
 
 class StateRecorder:
     def __init__(
@@ -39,11 +41,8 @@ class StateRecorder:
 
             f.attrs["mode"] = phys_cfg.scheme.value
 
-            x = (
-                np.linspace(-grid_cfg.L / 2, grid_cfg.L / 2, grid_cfg.N, endpoint=False)
-                + grid_cfg.dx / 2
-            )
-            f.create_dataset("x_grid", data=x)
+            x, _, _ = grid_coords(grid_cfg)
+            f.create_dataset("x_grid", data=np.asarray(x))
 
             # 1D Scalar Arrays
             scalar_keys = [
