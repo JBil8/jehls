@@ -1,63 +1,85 @@
+import argparse
+
 import matplotlib.pyplot as plt
 import numpy as np
 
 
 def read_log(filepath):
-    N_list, vram_list = [], []
+    """Parses the 3-case memory sweep output (case | N | Peak VRAM MiB rows)."""
+    series = {}
     with open(filepath, "r") as f:
         for line in f:
-            # Skip headers and empty lines
-            if "|" not in line or "Grid" in line:
+            if "|" not in line or "Peak VRAM" in line:
                 continue
             parts = line.split("|")
-            if len(parts) == 2:
-                N_list.append(int(parts[0].strip()))
-                vram_list.append(int(parts[1].strip()))
-    return np.array(N_list), np.array(vram_list) / 1024.0  # convrt to GiB
+            if len(parts) != 3:
+                continue
+            try:
+                case = parts[0].strip()
+                N = int(parts[1].strip())
+                vram = int(parts[2].strip())
+            except ValueError:
+                continue  # e.g. "CRASH (Likely OOM)" rows
+            N_list, vram_list = series.setdefault(case, ([], []))
+            N_list.append(N)
+            vram_list.append(vram)
+        return {
+            case: (np.array(n_list), np.array(v_list) / 1024.0)  # convert to GiB
+            for case, (n_list, v_list) in series.items()
+        }
 
 
-# Ensure these match the actual filenames on your system
-file_tribo = "benchmarks/mem_scale_tribo.out"
-file_impact = "benchmarks/mem_scale_impact.out"
+def main():
+    parser = argparse.ArgumentParser(
+        description="Plots peak VRAM scaling from a memory_profile.sh sweep output."
+    )
+    parser.add_argument("input_file", help="SLURM output of a memory_profile.sh run")
+    args = parser.parse_args()
 
-N_tribo, vram_tribo = read_log(file_tribo)
-N_impact, vram_impact = read_log(file_impact)
+    series = read_log(args.input_file)
 
-plt.figure(figsize=(4.5, 4))
+    plt.figure(figsize=(4.5, 4))
 
-plt.plot(
-    N_tribo,
-    vram_tribo,
-    marker="o",
-    linestyle="-",
-    color="purple",
-    label="Tribology (Load Control)",
-)
-plt.plot(
-    N_impact,
-    vram_impact,
-    marker="s",
-    linestyle="-",
-    color="teal",
-    label="Impact (Inertial)",
-)
+    styles = {
+        "impact_fwd": ("Impact (Inertial)", "o", "teal"),
+        "tribo_pc_fwd": ("Tribology (Load Control + PC)", "s", "purple"),
+        "opt_impact": ("Inverse Design (1 step)", "^", "darkorange"),
+    }
+    for case, (label, marker, color) in styles.items():
+        if case not in series:
+            continue
+        N_list, vram_list = series[case]
+        plt.plot(
+            N_list, vram_list, marker=marker, linestyle="-", color=color, label=label
+        )
 
-# Theoretical O(N^2) reference line, bypassing the static overhead at low N
-if len(N_impact) > 0:
-    N_ref = N_impact[3:]  # Start plotting reference from N=1024
-    vram_ref = vram_impact[-1] * (N_ref / N_impact[-1]) ** 2
-    plt.plot(N_ref, vram_ref, "k--", label="$\\mathcal{O}(N^2)$")
+    # Theoretical O(N^2) reference line, bypassing the static overhead at low N
+    if "impact_fwd" in series:
+        N_list, vram_list = series["impact_fwd"]
+        if len(N_list) > 1:
+            N_ref = N_list[3:]  # Start the reference from N=1024
+            vram_ref = vram_list[-1] * (N_ref / N_list[-1]) ** 2
+            plt.plot(N_ref, vram_ref, "k--", label="$\\mathcal{O}(N^2)$")
 
-# Formatting
-plt.xscale("log", base=2)
-plt.yscale("log", base=10)
-plt.xticks(N_tribo, labels=[str(n) for n in N_tribo])
+    # Formatting
+    plt.xscale("log", base=2)
+    plt.yscale("log", base=10)
+    all_N = sorted({int(n) for N_list, _ in series.values() for n in N_list})
+    plt.xticks(
+        all_N,
+        labels=[str(n) for n in all_N],
+        minor=False,
+    )
 
-plt.xlabel("Grid Size (N)")
-plt.ylabel("Peak VRAM (GiB)")
-# plt.title("GPU Memory Consumption Scaling")
-plt.grid(True, which="both", ls="-", alpha=0.3)
-plt.legend()
-plt.tight_layout()
+    plt.xlabel("Grid Size (N)")
+    plt.ylabel("Peak VRAM (GiB)")
+    # plt.title("GPU Memory Consumption Scaling")
+    plt.grid(True, which="both", ls="-", alpha=0.3)
+    plt.legend()
+    plt.tight_layout()
 
-plt.savefig("benchmarks/memory_scaling.png", dpi=300)
+    plt.savefig("benchmarks/memory_scaling.png", dpi=300)
+
+
+if __name__ == "__main__":
+    main()

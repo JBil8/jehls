@@ -11,6 +11,9 @@
 
 module purge
 
+# Pin the job CWD to the repo root so this works from any submission directory
+cd "$(dirname "$0")/.."
+
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export XLA_PYTHON_CLIENT_ALLOCATOR=platform
 export JAX_PLATFORM_NAME=cuda
@@ -23,7 +26,7 @@ sweep_dir=$(pwd)
 # nvidia-smi logger (100 ms polls) and prints the observed peak MiB, or
 # "CRASH (Likely OOM)" if the command failed.
 measure_one() {
-    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounit \
+    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
         -lms 100 > "$sweep_dir/.peak_log" &
     local SMI_PID=$!
     "$@" > /dev/null 2>&1
