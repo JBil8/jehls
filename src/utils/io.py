@@ -1,10 +1,24 @@
+import os
 from dataclasses import asdict
 from enum import Enum
 
 import h5py
 import numpy as np
 
+from src.state import ChunkHistory
 from src.utils.grid import grid_coords
+
+
+def redirect_output(run_dir: str) -> None:
+    """Redirects stdout and stderr to run.out / run.err inside the run directory."""
+    out_fd = os.open(
+        os.path.join(run_dir, "run.out"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    )
+    err_fd = os.open(
+        os.path.join(run_dir, "run.err"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    )
+    os.dup2(out_fd, 1)
+    os.dup2(err_fd, 2)
 
 
 class StateRecorder:
@@ -77,30 +91,19 @@ class StateRecorder:
                 compression="gzip",
             )
 
-    def record_scalars(
-        self,
-        t_chunk,
-        D_chunk,
-        V_chunk,
-        Force_chunk,
-        Fx_chunk,
-        Fy_chunk,
-        hc_chunk,
-        hmin_chunk,
-        res_chunk,
-        x_shift_chunk,
-    ):
+    def record_scalars(self, history: ChunkHistory):
+        """Streams one compiled chunk of per-step diagnostics to the HDF5 file."""
         data_map = {
-            "time": np.asarray(t_chunk),
-            "D": np.asarray(D_chunk),
-            "V": np.asarray(V_chunk),
-            "Force": np.asarray(Force_chunk),
-            "Fx": np.asarray(Fx_chunk),
-            "Fy": np.asarray(Fy_chunk),
-            "h_central": np.asarray(hc_chunk),
-            "h_minimum": np.asarray(hmin_chunk),
-            "residual": np.asarray(res_chunk),
-            "x_shift": np.asarray(x_shift_chunk),
+            "time": np.asarray(history.t),
+            "D": np.asarray(history.D),
+            "V": np.asarray(history.V),
+            "Force": np.asarray(history.Force),
+            "Fx": np.asarray(history.Fx),
+            "Fy": np.asarray(history.Fy),
+            "h_central": np.asarray(history.hc),
+            "h_minimum": np.asarray(history.hmin),
+            "residual": np.asarray(history.residual),
+            "x_shift": np.asarray(history.x_shift),
         }
 
         chunk_len = len(data_map["time"])

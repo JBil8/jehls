@@ -1,6 +1,5 @@
 import os
 import time
-from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -16,16 +15,10 @@ from config import (
     SimulationConfig,
 )
 from src.constants import NUM_PROFILE_SNAPSHOTS
-from src.physics.elasticity import compute_deformation
 from src.physics.engine import make_chunk_step
-from src.physics.initialization import get_initialization_arrays, setup_domain
-from src.physics.shapes import (
-    compute_dynamic_shape,
-)
-from src.solvers.linear import solve_pressure
-from src.state import create_initial_state
+from src.physics.initialization import run_initialization_phase, setup_domain
 from src.utils.cli import build_config, get_parser, setup_run_env
-from src.utils.io import StateRecorder
+from src.utils.io import StateRecorder, redirect_output
 
 jax.config.update("jax_enable_x64", True)
 jax.config.update("jax_debug_nans", True)
@@ -39,16 +32,7 @@ def main():
     args = parser.parse_args()
 
     run_dir = setup_run_env(args)
-
-    # redirect stdout and stderr to files in the run directory
-    out_fd = os.open(
-        os.path.join(run_dir, "run.out"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    )
-    err_fd = os.open(
-        os.path.join(run_dir, "run.err"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    )
-    os.dup2(out_fd, 1)
-    os.dup2(err_fd, 2)
+    redirect_output(run_dir)
 
     grid_cfg = build_config(args, GridConfig)
     phys_cfg = build_config(args, PhysicsConfig)
@@ -57,21 +41,13 @@ def main():
     sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
-    x, X, Y, base_shape, static_shape, K_fft = setup_domain(
+    _x, X, Y, _base_shape, static_shape, K_fft = setup_domain(
         grid_cfg, shape_cfg, jax.random.PRNGKey(sim_cfg.seed)
     )
 
-    Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = get_initialization_arrays(
-        sim_cfg, phys_cfg, shape_cfg
-    )
-    state = create_initial_state(
-        grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
-    )
-
     # Initialize the direct-to-disk recorder
-    h5_path = os.path.join(run_dir, "data.h5")
     recorder = StateRecorder(
-        filename=h5_path,
+        filename=os.path.join(run_dir, "data.h5"),
         grid_cfg=grid_cfg,
         phys_cfg=phys_cfg,
         shape_cfg=shape_cfg,
@@ -80,62 +56,13 @@ def main():
     )
 
     # ----------------- INITIALIZATION PHASE -----------------
-    print(f"Executing {sim_cfg.scenario} initialization phase...")
-    for i in range(sim_cfg.NT_ini):
-        current_rigid_shape = compute_dynamic_shape(
-            X, Y, static_shape, X_shift_ini[i], pattern_cfg
-        )
-
-        current_load = (
-            float(Load_ini[i + 1])
-            if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
-            else phys_cfg.target_load
-        )
-
-        current_beta = float(Beta_ini[i + 1])
-        current_cfg = replace(phys_cfg, beta_sliding=current_beta)
-
-        p_new, V_sol, _ = solve_pressure(
-            p_guess=state.p,
-            w_old=state.w,
-            h_old=state.h,
-            h_eval=state.h,
-            V_guess=state.V,
-            K_fft=K_fft,
-            dt=sim_cfg.dt,
-            dx=grid_cfg.dx,
-            stokes=phys_cfg.stokes,
-            target_load=current_load,
-            cfg=current_cfg,
-            grid_cfg=grid_cfg,
-            tol=sim_cfg.tolerance,
-            maxiter=sim_cfg.max_iter,
-            use_cavitation=sim_cfg.use_cavitation,
-        )
-
-        w_new = compute_deformation(p_new, K_fft)
-
-        is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
-        current_V = V_sol if is_load_control else V_ini[i + 1]
-        current_D = (
-            (state.D + current_V * sim_cfg.dt) if is_load_control else D_ini[i + 1]
-        )
-
-        h_new = current_D + current_rigid_shape + w_new
-
-        state = state.replace(
-            p=p_new,
-            w=w_new,
-            h=h_new,
-            D=current_D,
-            V=current_V,
-            t=state.t + sim_cfg.dt,
-            step=state.step + 1,
-            x_shift=X_shift_ini[i + 1],
-        )
+    state = run_initialization_phase(
+        X, Y, static_shape, K_fft, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
+    )
 
     # ----------------- MAIN SIMULATION LOOP -----------------
-    print(f"Compiling {jax.devices()[0].platform} chunk loop...")
+    platform = jax.devices()[0].platform
+    print(f"Compiling {platform} chunk loop...")
     chunk_step_fn = jax.jit(
         make_chunk_step(
             X, Y, static_shape, pattern_cfg, K_fft, phys_cfg, grid_cfg, sim_cfg
@@ -148,14 +75,13 @@ def main():
     t0 = time.perf_counter()
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
     print(
-        f"Simulating {sim_cfg.NT_total} coupled steps on {jax.devices()[0].platform}"
+        f"Simulating {sim_cfg.NT_total} coupled steps on {platform}"
         f" across {num_chunks} chunks..."
     )
 
     profiling_enabled = args.profile
-    base_profile_dir = getattr(args, "profile_dir", os.path.join(run_dir, "tb_profile"))
-    num_snapshots = NUM_PROFILE_SNAPSHOTS
-    profile_interval = max(1, num_chunks // num_snapshots)
+    base_profile_dir = args.profile_dir
+    profile_interval = max(1, num_chunks // NUM_PROFILE_SNAPSHOTS)
 
     for chunk_idx in tqdm(range(num_chunks)):
         # determine if profiling is enabled for this chunk
@@ -174,31 +100,7 @@ def main():
                 # Force CPU-GPU sync to frame the step duration in the profiler
                 jax.block_until_ready(state)
 
-        (
-            D_history,
-            V_history,
-            Fx_history,
-            Fy_history,
-            res_history,
-            t_history,
-            Force_history,
-            hc_history,
-            hmin_history,
-            x_shift_history,
-        ) = history
-
-        recorder.record_scalars(
-            t_history,
-            D_history,
-            V_history,
-            Force_history,
-            Fx_history,
-            Fy_history,
-            hc_history,
-            hmin_history,
-            res_history,
-            x_shift_history,
-        )
+        recorder.record_scalars(history)
 
         if (chunk_idx % sim_cfg.grid_save_interval == 0) or (
             chunk_idx == num_chunks - 1
@@ -209,12 +111,10 @@ def main():
         if is_profiling_chunk:
             jax.profiler.stop_trace()
 
-        # Check for early exit (e.g., rebound)
-        if (
-            phys_cfg.scheme == IntegrationScheme.INERTIAL
-            and float(state.V) > 0
-            and float(state.D) > 1.0
-        ) or jnp.isnan(state.D):
+        # Check for early exit (e.g., rebound) — one device sync per chunk
+        is_inertial = phys_cfg.scheme == IntegrationScheme.INERTIAL
+        rebound = (state.V > 0) & (state.D > 1.0) if is_inertial else False
+        if float(jnp.isnan(state.D) | rebound):
             restitution_coefficient = float(state.V)
 
             print(

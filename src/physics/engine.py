@@ -1,5 +1,3 @@
-from typing import NamedTuple
-
 import jax
 import jax.numpy as jnp
 
@@ -14,21 +12,7 @@ from src.physics.elasticity import compute_deformation
 from src.physics.lubrication import compute_tangential_forces
 from src.physics.shapes import compute_dynamic_shape
 from src.solvers.linear import solve_pressure
-
-
-class ChunkHistory(NamedTuple):
-    """Per-step diagnostics; lax.scan stacks each field along axis 0."""
-
-    D: jax.Array
-    V: jax.Array
-    Fx: jax.Array
-    Fy: jax.Array
-    residual: jax.Array
-    t: jax.Array
-    Force: jax.Array
-    hc: jax.Array
-    hmin: jax.Array
-    x_shift: jax.Array
+from src.state import ChunkHistory
 
 
 def compute_scheme_velocity(

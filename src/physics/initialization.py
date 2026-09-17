@@ -1,8 +1,23 @@
+from dataclasses import replace
+
 import jax.numpy as jnp
 
-from config import GridConfig, PhysicsConfig, ShapeConfig, SimulationConfig
-from src.physics.elasticity import precompute_elastic_kernels
-from src.physics.shapes import apply_fractal_roughness, generate_base_shape
+from config import (
+    GridConfig,
+    IntegrationScheme,
+    PatternConfig,
+    PhysicsConfig,
+    ShapeConfig,
+    SimulationConfig,
+)
+from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
+from src.physics.shapes import (
+    apply_fractal_roughness,
+    compute_dynamic_shape,
+    generate_base_shape,
+)
+from src.solvers.linear import solve_pressure
+from src.state import SimulationState, create_initial_state
 from src.utils.grid import grid_coords
 
 
@@ -92,3 +107,79 @@ def get_initialization_arrays(
     )
 
     return Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_init
+
+
+def run_initialization_phase(
+    X,
+    Y,
+    static_shape,
+    K_fft,
+    grid_cfg: GridConfig,
+    phys_cfg: PhysicsConfig,
+    shape_cfg: ShapeConfig,
+    pattern_cfg: PatternConfig,
+    sim_cfg: SimulationConfig,
+) -> SimulationState:
+    """
+    Runs the startup steps that ramp impact / sliding conditions before the
+    jitted chunk loop is entered.
+    """
+    Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = get_initialization_arrays(
+        sim_cfg, phys_cfg, shape_cfg
+    )
+    state = create_initial_state(
+        grid_cfg, static_shape, D_init=D_ini[0], V_init=V_ini[0], t_init=Time_ini[0]
+    )
+
+    print(f"Executing {sim_cfg.scenario} initialization phase...")
+    is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
+
+    for i in range(sim_cfg.NT_ini):
+        current_rigid_shape = compute_dynamic_shape(
+            X, Y, static_shape, X_shift_ini[i], pattern_cfg
+        )
+
+        current_load = (
+            float(Load_ini[i + 1]) if is_load_control else phys_cfg.target_load
+        )
+        current_cfg = replace(phys_cfg, beta_sliding=float(Beta_ini[i + 1]))
+
+        p_new, V_sol, _ = solve_pressure(
+            p_guess=state.p,
+            w_old=state.w,
+            h_old=state.h,
+            h_eval=state.h,  # Explicit conductivity
+            V_guess=state.V,
+            K_fft=K_fft,
+            dt=sim_cfg.dt,
+            dx=grid_cfg.dx,
+            stokes=phys_cfg.stokes,
+            target_load=current_load,
+            cfg=current_cfg,
+            grid_cfg=grid_cfg,
+            tol=sim_cfg.tolerance,
+            maxiter=sim_cfg.max_iter,
+            use_cavitation=sim_cfg.use_cavitation,
+        )
+
+        w_new = compute_deformation(p_new, K_fft)
+
+        current_V = V_sol if is_load_control else V_ini[i + 1]
+        current_D = (
+            (state.D + current_V * sim_cfg.dt) if is_load_control else D_ini[i + 1]
+        )
+
+        h_new = current_D + current_rigid_shape + w_new
+
+        state = state.replace(
+            p=p_new,
+            w=w_new,
+            h=h_new,
+            D=current_D,
+            V=current_V,
+            t=state.t + sim_cfg.dt,
+            step=state.step + 1,
+            x_shift=X_shift_ini[i + 1],
+        )
+
+    return state

@@ -1,7 +1,25 @@
+from typing import NamedTuple
+
+import jax
 import jax.numpy as jnp
 from flax import struct
 
 from config import GridConfig
+
+
+class ChunkHistory(NamedTuple):
+    """Per-step diagnostics; lax.scan stacks each field along axis 0."""
+
+    D: jax.Array
+    V: jax.Array
+    Fx: jax.Array
+    Fy: jax.Array
+    residual: jax.Array
+    t: jax.Array
+    Force: jax.Array
+    hc: jax.Array
+    hmin: jax.Array
+    x_shift: jax.Array
 
 
 @struct.dataclass
