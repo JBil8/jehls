@@ -69,8 +69,8 @@ def main():
         )
     )
 
-    warmup_state, _ = chunk_step_fn(state)
-    jax.block_until_ready(warmup_state)
+    # Compile without executing (chunk 0 is recomputed in the loop below)
+    chunk_step_fn.lower(state).compile()
 
     t0 = time.perf_counter()
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size

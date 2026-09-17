@@ -18,14 +18,13 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
 
     # decay lr to 10% of its value over 50 steps
     scheduler = optax.exponential_decay(
-        init_value=0.1, transition_steps=50, decay_rate=0.1
+        init_value=lr, transition_steps=50, decay_rate=0.1
     )
     optimizer = optax.nadam(learning_rate=scheduler)
     opt_state = optimizer.init(opt_vars)
 
-    print("--- Triggering JIT Compilation ---")
-    _ = grad_fn(opt_vars)
-    jax.block_until_ready(_)
+    # Compile without executing (step 0 is recomputed in the loop below)
+    grad_fn.lower(opt_vars).compile()
 
     mlflow.set_experiment("inverse_design")
     with mlflow.start_run():
