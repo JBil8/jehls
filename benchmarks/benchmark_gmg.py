@@ -1,17 +1,22 @@
 import csv
 import math
+import os
+import sys
 import time
 from functools import partial
 
 import jax
 import jax.numpy as jnp
 
-from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.physics.elasticity import precompute_elastic_kernels
-from src.physics.lubrication import build_conductivity_hierarchy
-from src.physics.residuals import apply_linear_operator, build_rhs
-from src.solvers.krylov_diagnostics import cg_diagnostic
-from src.solvers.linear import v_cycle
+# Allow running this file directly from any directory
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from config import GridConfig, IntegrationScheme, PhysicsConfig  # noqa: E402
+from src.physics.elasticity import precompute_elastic_kernels  # noqa: E402
+from src.physics.lubrication import build_conductivity_hierarchy  # noqa: E402
+from src.physics.residuals import apply_linear_operator, build_rhs  # noqa: E402
+from src.solvers.krylov_diagnostics import cg_diagnostic  # noqa: E402
+from src.solvers.linear import v_cycle  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
 

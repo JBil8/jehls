@@ -19,5 +19,5 @@ echo "Starting GPU scaling benchmark..."
 
 # Thread counts do not apply to GPU, just loop the grid sizes
 for N in 128 256 512 1024 2048 4096 8192; do
-    PYTHONPATH=. uv run python benchmarks/benchmark_hardware.py --N $N --device gpu --out $OUT_FILE
+    uv run python benchmarks/benchmark_hardware.py --N $N --device gpu --out $OUT_FILE
 done

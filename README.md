@@ -27,7 +27,7 @@ uv sync
 ## Execution 
 
 ```bash
-sbatch submit_kuma.sh
+sbatch examples/submit_kuma.sh
 ```
 
 ## Visualization

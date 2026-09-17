@@ -14,7 +14,8 @@ def boussinesq_cell_k0(dx: float) -> float:
 def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     """
     Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
-    Uses the love solution for the Green's function, with the central cell value replaced by the analytical integral over the cell.
+    Uses the love solution for the Green's function, with the central cell value
+    replaced by the analytical integral over the cell.
     """
     n_pad = 2 * N
 

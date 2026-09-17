@@ -1,9 +1,13 @@
 import argparse
 import os
+import sys
 
 import h5py
 
-from src.utils.cli import generate_context_aware_hash
+# Allow running this file directly from any directory
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from src.utils.cli import generate_context_aware_hash  # noqa: E402
 
 
 def main():

@@ -76,5 +76,6 @@ def test_boussinesq_convergence_error(N):
     expected_error_bound = 0.5 * dx**2
 
     assert error < expected_error_bound, (
-        f"Grid N={N} failed. Max error {error:.2e} exceeds O(dx^2) bound {expected_error_bound:.2e}."
+        f"Grid N={N} failed. Max error {error:.2e} exceeds "
+        f"O(dx^2) bound {expected_error_bound:.2e}."
     )

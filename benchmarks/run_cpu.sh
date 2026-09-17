@@ -30,6 +30,6 @@ for N in 128 256 512 1024 2048 4096 8192; do
         CORE_MAX=$((THREADS - 1))
         CORE_MASK="0-${CORE_MAX}"
         
-        PYTHONPATH=. taskset -c $CORE_MASK uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
+        taskset -c $CORE_MASK uv run python benchmarks/benchmark_hardware.py --N $N --device cpu --out $OUT_FILE
     done
 done

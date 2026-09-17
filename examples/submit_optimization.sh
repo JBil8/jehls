@@ -12,6 +12,9 @@
 # Exit on error
 set -e
 
+# Pin the job CWD to the repo root so this works from any submission directory
+cd "$(dirname "$0")/.."
+
 module purge
 
 # Prevents JAX from hoarding 100% of VRAM and crashing cuSolver.

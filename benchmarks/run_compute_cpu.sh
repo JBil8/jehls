@@ -20,5 +20,5 @@ for THREADS in 1 4 8 18 36; do
     CORE_MAX=$((THREADS - 1))
     CORE_MASK="0-${CORE_MAX}"
     
-    PYTHONPATH=. taskset -c $CORE_MASK uv run python benchmarks/benchmark_compute.py --N $N --device cpu --out $OUT_FILE
+    taskset -c $CORE_MASK uv run python benchmarks/benchmark_compute.py --N $N --device cpu --out $OUT_FILE
 done

@@ -12,6 +12,9 @@
 # Exit on error
 set -e
 
+# Pin the job CWD to the repo root so this works from any submission directory
+cd "$(dirname "$0")/.."
+
 module purge
 
 # Prevents JAX from hoarding 100% of VRAM and crashing cuSolver.
@@ -25,8 +28,6 @@ export NCCL_IB_DISABLE=1
 
 # Forces 64-bit precision for the finite volume solver before Python loads.
 export JAX_ENABLE_X64="True"
-# Force JAX use of cuda
-export JAX_PLATFORM_NAME="cuda"
 
 # Forces Python to stream print statements to the .out file immediately.
 export PYTHONUNBUFFERED=1

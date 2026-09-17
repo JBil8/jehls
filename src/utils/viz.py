@@ -6,9 +6,14 @@ import matplotlib.colors as mpcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
-from config import PatternConfig, ShapeConfig
-from src.physics.shapes import compute_dynamic_shape, generate_base_shape
-from src.utils.cli import build_config, get_parser, setup_run_env
+# Allow running this file directly from any directory
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
+
+from config import PatternConfig, ShapeConfig  # noqa: E402
+from src.physics.shapes import compute_dynamic_shape, generate_base_shape  # noqa: E402
+from src.utils.cli import build_config, get_parser, setup_run_env  # noqa: E402
 
 
 def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> None:
@@ -91,7 +96,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
         # Map grid index back to scalar index to get the correct timestamp
-        idx_scalar = min(int((idx_grid / n_grids) * n_scalars), n_scalars - 1)
+        idx_scalar = int(idx_grid * (n_scalars - 1) / max(1, n_grids - 1))
 
         current_x_shift = x_shift[idx_scalar]
 

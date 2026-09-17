@@ -1,13 +1,17 @@
 import argparse
 import os
+import sys
 import time
 
 import jax
 import jax.numpy as jnp
 
-from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.physics.elasticity import precompute_elastic_kernels
-from src.solvers.linear import solve_pressure
+# Allow running this file directly from any directory
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from config import GridConfig, IntegrationScheme, PhysicsConfig  # noqa: E402
+from src.physics.elasticity import precompute_elastic_kernels  # noqa: E402
+from src.solvers.linear import solve_pressure  # noqa: E402
 
 
 def run_benchmark(N: int, device_type: str, out_file: str):

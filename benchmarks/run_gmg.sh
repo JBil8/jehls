@@ -29,4 +29,4 @@ export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
 # Add current directory to Python path and execute the benchmark
-PYTHONPATH=. uv run python benchmarks/benchmark_gmg.py
+uv run python benchmarks/benchmark_gmg.py

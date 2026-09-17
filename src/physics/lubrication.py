@@ -23,7 +23,8 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
     # Ghost cells for strict 2nd-order Dirichlet (p=0) boundaries.
     # To place a p=0 condition strictly at the cell face (dx/2 away from the center),
     # the ghost cell must mirror the interior cell negatively: p_ghost = -p_center.
-    # This evaluates the boundary flux gradient perfectly as (p_center - (-p_center)) / dx = 2*p_center / dx.
+    # The boundary flux gradient is then exact:
+    # (p_center - (-p_center)) / dx = 2*p_center / dx.
     p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
     p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # Top ghost
     p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # Bottom ghost

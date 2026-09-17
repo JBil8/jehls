@@ -12,13 +12,15 @@
 # Exit on error
 set -e
 
+# Pin the job CWD to the repo root so this works from any submission directory
+cd "$(dirname "$0")/.."
+
 module purge
 
 # Force JAX to stay on CPU so it doesn't crash searching for non-existent GPUs on this node
 export JAX_PLATFORM_NAME=cpu
 export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED="1"
-export PYTHONPATH=.
 
 
 SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
