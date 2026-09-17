@@ -28,21 +28,6 @@ def generate_base_shape(
 
 
 @functools.partial(jax.jit, static_argnums=(3,))
-def apply_sinusoidal_wave(
-    base_shape: jnp.ndarray, X: jnp.ndarray, Y: jnp.ndarray, cfg: ShapeConfig
-) -> jnp.ndarray:
-    if not cfg.add_roughness:
-        return base_shape
-
-    roughness = (
-        cfg.roughness_amp
-        * jnp.sin(2.0 * jnp.pi * 5.0 * X)
-        * jnp.sin(2.0 * jnp.pi * 5.0 * Y)
-    )
-    return base_shape + roughness
-
-
-@functools.partial(jax.jit, static_argnums=(3,))
 def apply_fractal_roughness(
     base_shape: jnp.ndarray,
     X: jnp.ndarray,

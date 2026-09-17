@@ -51,13 +51,13 @@ def make_chunk_step(
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             target_load=phys_cfg.target_load,
-            use_cavitation=getattr(sim_cfg, "use_cavitation", False),
+            use_cavitation=sim_cfg.use_cavitation,
         )
 
         # =================================================================
         # PASS 2: Optional Corrector Step (Static trace-time branch)
         # =================================================================
-        if getattr(sim_cfg, "use_pc", False):
+        if sim_cfg.use_pc:
             # Intermediate Geometry Update
             w_guess_val = compute_deformation(p_guess, K_fft)
 
@@ -91,9 +91,9 @@ def make_chunk_step(
                 grid_cfg=grid,
                 tol=sim_cfg.tolerance,
                 maxiter=sim_cfg.max_iter,
-                target_load=phys_cfg.target_load,
-                use_cavitation=getattr(sim_cfg, "use_cavitation", False),
-            )
+            target_load=phys_cfg.target_load,
+            use_cavitation=sim_cfg.use_cavitation,
+        )
 
         else:
             # Bypass corrector

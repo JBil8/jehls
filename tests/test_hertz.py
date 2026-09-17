@@ -4,7 +4,8 @@ import pytest
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 
 
-@pytest.mark.parametrize("N", [2048, 4096])
+# N=4096 performs float64 FFTs on 8192x8192 padded grids — too heavy for every test run
+@pytest.mark.parametrize("N", [2048, pytest.param(4096, marks=pytest.mark.slow)])
 def test_hertzian_contact_accuracy(N):
     """
     Verifies the FFT-based Boussinesq convolution against the universal

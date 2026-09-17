@@ -206,15 +206,6 @@ def solve_pressure(
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
 
-    # def warn_divergence(res):
-    #     jax.debug.print("WARNING: Pressure solver diverged: residual = {res}", res=res)
-
-    # jax.lax.cond(
-    #     final_residual > tol,
-    #     lambda _: warn_divergence(final_residual),
-    #     lambda _: None,
-    #     operand=None,
-    # )
     if use_cavitation:
         p_new = jnp.maximum(p_new, 0.0)
 

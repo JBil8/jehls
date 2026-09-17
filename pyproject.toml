@@ -8,11 +8,10 @@ dependencies = [
     "h5py>=3.11.0",
     "matplotlib>=3.9.0",
     "numpy>=1.26.0",
-    "pydantic>=2.7.0",
+    "optax>=0.2.0",
     "pytest>=8.0.0",
     "scipy>=1.13.0",
     "tqdm>=4.66.0",
-    "typer>=0.12.0",
     "mlflow>=3.16.0",
 ]
 
@@ -37,3 +36,11 @@ select = ["E", "F", "I", "B"]
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = [
+    "slow: heavy float64 FFT tests (padded grids up to 8192x8192)",
+]

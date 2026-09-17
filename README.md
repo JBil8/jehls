@@ -1,6 +1,6 @@
 # jax-ehl-3d
 
-A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for high-performance computing clusters. It couples the Reynolds equation with elastic deformation using FFT-based Boussinesq integrals and solves the semi-implicit system using a matrix-free conjugate gradient BiCGSTAB algorithm with a Jacobi preconditioner.
+A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for high-performance computing clusters. It couples the Reynolds equation with elastic deformation using FFT-based Boussinesq integrals and solves the semi-implicit system using a matrix-free conjugate gradient algorithm with a geometric-multigrid weighted-Jacobi preconditioner.
 
 ## Technical Architecture
 * **Core:** JAX (XLA compiled)
