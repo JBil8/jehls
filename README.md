@@ -5,8 +5,9 @@ A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for h
 ## Technical Architecture
 * **Core:** JAX (XLA compiled)
 * **Solver:** Matrix-free Conjugate Gradient (`jax.scipy.sparse.linalg.cg`)
-* **Coupling:** Finite volume lubrication + FFT-based elastic kernels
+* **Coupling:** Finite volume lubrication + real-FFT (rfft2) elastic kernels
 * **Precision:** 64-bit floating point (`FP64`)
+* **Inverse design:** gradient training through the full simulation (implicit-diff CG + double `jax.checkpoint`)
 * **Environment Management:** `uv`
 
 ## Prerequisites
@@ -27,7 +28,8 @@ uv sync
 ## Execution 
 
 ```bash
-sbatch examples/submit_kuma.sh
+sbatch examples/submit_kuma.sh          # forward simulation (h100)
+sbatch examples/submit_optimization.sh  # inverse design (b200)
 ```
 
 ## Visualization
@@ -35,4 +37,20 @@ sbatch examples/submit_kuma.sh
 ```bash
 uv run python src/utils/viz.py
 ```
+
+## Inverse Design
+
+```bash
+uv run python optimize.py
+```
+
+Metrics and per-step chunk histories are logged to MLflow (experiment `inverse_design`). The unrolled simulation and backward pass form one XLA program, so compile time — not VRAM — sets the practical N/NT limits.
+
+## Memory Profiling
+
+```bash
+sbatch benchmarks/memory_profile.sh
+```
+
+Three labeled sweeps (forward-only impact, load-control + predictor-corrector tribology, one-step inverse design) sharing time/chunk flags, reporting peak VRAM per grid size.
 
