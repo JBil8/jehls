@@ -14,6 +14,7 @@ def boussinesq_cell_k0(dx: float) -> float:
 def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     """
     Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
+    Uses the love solution for the Green's function, with the central cell value replaced by the analytical integral over the cell.
     """
     n_pad = 2 * N
 
@@ -21,16 +22,23 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     coords = jnp.arange(n_pad)
     x = jnp.where(coords < N, coords * dx, (coords - n_pad) * dx)
     X, Y = jnp.meshgrid(x, x, indexing="ij")
-    R = jnp.sqrt(X**2 + Y**2)
 
-    # Analytical integration of 1/r over the central square cell [-dx/2, dx/2]^2
-    origin_val = 4.0 * dx * jnp.log(1.0 + jnp.sqrt(2.0))
+    a = dx / 2.0
 
-    # Evaluate 1/r everywhere else
-    k_spatial = jnp.where(R == 0, origin_val, dx**2 / R)
+    def f_love(x_val, y_val):
+        R = jnp.sqrt(x_val**2 + y_val**2)
+        return x_val * jnp.log(y_val + R) + y_val * jnp.log(x_val + R)
 
-    # Store the FFT
-    return jnp.fft.fft2(k_spatial)
+    # Exact analytical integral over each finite volume cell
+    k_spatial = (
+        f_love(X + a, Y + a)
+        - f_love(X - a, Y + a)
+        - f_love(X + a, Y - a)
+        + f_love(X - a, Y - a)
+    )
+
+    # Compute and store the real FFT
+    return jnp.fft.rfft2(k_spatial)
 
 
 @named_scope("compute_deformation")
@@ -44,10 +52,8 @@ def compute_deformation(p: jnp.ndarray, k_fft: jnp.ndarray) -> jnp.ndarray:
     # Zero-pad pressure to 2N x 2N to prevent periodic artifacts
     p_pad = jnp.pad(p, ((0, N), (0, N)), mode="constant")
 
-    # Convolution theorem
-    w_pad = jnp.fft.ifft2(jnp.fft.fft2(p_pad) * k_fft)
-
-    # Extract the physical N x N domain
-    w = jnp.real(w_pad[:N, :N]) * (2.0 / jnp.pi**2)
+    # Real FFT forward, multiply, Real IFFT backward
+    w_pad = jnp.fft.irfft2(jnp.fft.rfft2(p_pad) * k_fft, s=p_pad.shape)
+    w = w_pad[:N, :N] * (2.0 / jnp.pi**2)
 
     return w
