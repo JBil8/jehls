@@ -34,7 +34,8 @@ def test_predictor_corrector_near_contact():
     dt = 0.1
     # Force a 0.099 step closure.
     # The predictor will underestimate resistance and let the gap drop to ~0.001.
-    # The corrector will then see the trapped fluid, spike the pressure, and force the gap back open.
+    # The corrector will then see the trapped fluid, spike the pressure,
+    # and force the gap back open.
     V_fixed = -0.99
     p_guess = jnp.zeros_like(h_old)
 

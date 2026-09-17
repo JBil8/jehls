@@ -137,6 +137,12 @@ def get_parser() -> argparse.ArgumentParser:
         default="./profile_data",
         help="Directory to save profiling data",
     )
+    parser.add_argument(
+        "--debug_nans",
+        type=lambda x: str(x).lower() in ["true", "1", "y", "yes"],
+        default=False,
+        help="Enable the jax_debug_nans NaN trap (result-neutral)",
+    )
 
     # Dynamically ingest all configurations
     _add_dataclass_args(parser, GridConfig)

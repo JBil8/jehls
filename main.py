@@ -21,7 +21,6 @@ from src.utils.cli import build_config, get_parser, setup_run_env
 from src.utils.io import StateRecorder, redirect_output
 
 jax.config.update("jax_enable_x64", True)
-jax.config.update("jax_debug_nans", True)
 
 
 def main():
@@ -30,6 +29,9 @@ def main():
     # ----------------- CONFIGURATION -----------------
     parser = get_parser()
     args = parser.parse_args()
+
+    if args.debug_nans:
+        jax.config.update("jax_debug_nans", True)
 
     run_dir = setup_run_env(args)
     redirect_output(run_dir)
