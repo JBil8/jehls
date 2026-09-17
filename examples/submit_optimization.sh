@@ -35,8 +35,12 @@ export PYTHONUNBUFFERED=1
 SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 
 # Execute Optimization
-# WARNING: N and NT_total have been strictly reduced. 
-# AD graphs store intermediate states for the backward pass. Running N=1024 will instantly OOM on an H100.
+# NOTE: N and NT_total are kept moderate because the whole NT_total-step sim +
+# backward pass is traced as ONE XLA program (jax.value_and_grad through the
+# unrolled sim), so compile time scales with NT_total and is the binding
+# constraint. VRAM is fine: the double jax.checkpoint plus implicit-diff CG
+# keeps the backward overhead to the per-chunk state saves (~190 MB at N=512
+# with 30 chunks of 50 steps).
 uv run python optimize.py \
 --scenario tribology \
     --scheme load_control \
