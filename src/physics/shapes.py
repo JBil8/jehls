@@ -4,6 +4,7 @@ import jax
 import jax.numpy as jnp
 
 from config import PatternConfig, PatternType, ShapeConfig, ShapeType
+from src.constants import CHEVRON_TIP_EPS, HURST, SPIRAL_CORE_RADIUS
 
 
 @functools.partial(jax.jit, static_argnums=(2,))
@@ -60,9 +61,8 @@ def apply_fractal_roughness(
 
     # Construct the Power Spectral Density (PSD)
     # H = 0.8 is the Hurst exponent for typical machined/natural surfaces
-    H = 0.8
     psd = jnp.where(
-        (q_mag >= q_min) & (q_mag <= q_max), q_mag ** (-2.0 * (1.0 + H)), 0.0
+        (q_mag >= q_min) & (q_mag <= q_max), q_mag ** (-2.0 * (1.0 + HURST)), 0.0
     )
 
     # Generate white noise and color it with the PSD
@@ -104,9 +104,7 @@ def compute_dynamic_shape(
 
     elif cfg.pattern_type == PatternType.CHEVRON:
         k = 2.0 * jnp.pi / cfg.wavelength
-        # Add a small regularization parameter to round the tip
-        eps = 0.01
-        y_smoothed = jnp.sqrt(Y**2 + eps**2)
+        y_smoothed = jnp.sqrt(Y**2 + CHEVRON_TIP_EPS**2)
 
         arg = (
             k * (x_local * jnp.cos(cfg.angle) + y_smoothed * jnp.sin(cfg.angle))
@@ -126,8 +124,7 @@ def compute_dynamic_shape(
         raw_pattern = cfg.pattern_amp * 0.5 * (1.0 - jnp.cos(arg))
 
         # Force the amplitude to smoothly decay to zero at the origin
-        core_radius = 0.05  # size of flat core region
-        envelope = 1.0 - jnp.exp(-(R**2) / (core_radius**2))
+        envelope = 1.0 - jnp.exp(-(R**2) / (SPIRAL_CORE_RADIUS**2))
 
         pattern = raw_pattern * envelope
 

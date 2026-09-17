@@ -1,6 +1,21 @@
 import jax.numpy as jnp
 
-from config import PhysicsConfig, ShapeConfig, SimulationConfig
+from config import GridConfig, PhysicsConfig, ShapeConfig, SimulationConfig
+from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.shapes import apply_fractal_roughness, generate_base_shape
+from src.utils.grid import grid_coords
+
+
+def setup_domain(grid_cfg: GridConfig, shape_cfg: ShapeConfig, rng_key):
+    """
+    Builds the static domain arrays shared by the simulation and
+    optimization entrypoints.
+    """
+    x, X, Y = grid_coords(grid_cfg)
+    base_shape = generate_base_shape(X, Y, shape_cfg)
+    static_shape = apply_fractal_roughness(base_shape, X, Y, shape_cfg, rng_key)
+    K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
+    return x, X, Y, base_shape, static_shape, K_fft
 
 
 def get_initialization_arrays(
@@ -9,7 +24,8 @@ def get_initialization_arrays(
     shape_cfg: ShapeConfig,
 ):
     """
-    Generates time-series arrays for the initialization phase based on a targeted startup scenario.
+    Generates time-series arrays for the initialization phase based on the
+    targeted startup scenario.
     """
     scenario = sim_cfg.scenario
     safety_buffer = 1.5 * shape_cfg.roughness_amp if shape_cfg.add_roughness else 0.0
@@ -47,7 +63,7 @@ def get_initialization_arrays(
         Beta_ini = jnp.zeros_like(Time_ini)
         Load_ini = jnp.zeros_like(Time_ini)
 
-        # Start at a steady gap to allow fluid and elastic fields to equilibrate before pulling
+        # Steady-gap start so fluid and elastic fields equilibrate before pulling
         D_start = sim_cfg.initial_gap + safety_buffer
         D_ini = jnp.full_like(Time_ini, D_start)
         V_ini = jnp.zeros_like(Time_ini)

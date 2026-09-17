@@ -11,7 +11,7 @@ from optimization.bounds import get_bounded_params
 
 
 def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
-    # has_aux=True tells the AD engine to extract the history tuple without differentiating it
+    # has_aux=True extracts the history tuple without differentiating it
     grad_fn = jax.jit(jax.value_and_grad(loss_fn, has_aux=True))
 
     opt_vars = {k: jnp.array(0.0) for k in bounds.keys()}
@@ -54,7 +54,7 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
             mlflow.log_metrics(metrics_dict, step=step)
 
             # Dump stacked chunk histories to NPZ and log as artifact
-            # Flattening converts (num_chunks, chunk_size) to a single time dimension (NT_total)
+            # Flatten (num_chunks, chunk_size) into a single time dimension (NT_total)
             history_arrays = [np.asarray(h).flatten() for h in full_history]
             temp_file = f"step_{step:03d}_history.npz"
             np.savez(temp_file, *history_arrays)
@@ -63,7 +63,8 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
 
             param_str = ", ".join([f"{k}: {v:.4f}" for k, v in phys_params.items()])
             print(
-                f"Step {step:03d} | Loss: {loss:.5f} | {param_str} | Time: {t1 - t0:.2f}s"
+                f"Step {step:03d} | Loss: {loss:.5f} | {param_str}"
+                f" | Time: {t1 - t0:.2f}s"
             )
 
     return opt_vars, loss

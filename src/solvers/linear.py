@@ -6,6 +6,8 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
+from src.constants import OMEGA_JACOBI, PTS_NEAR_CONTACT
+from src.physics.elasticity import boussinesq_cell_k0
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 
@@ -14,7 +16,7 @@ from src.physics.residuals import apply_linear_operator, build_rhs
 def compute_jacobi_preconditioner(
     h_old: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
-    K_00 = (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
+    K_00 = boussinesq_cell_k0(dx)
     reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
     return K_00 + reynolds_diag
 
@@ -71,7 +73,7 @@ def jacobi_smooth(
 ) -> jnp.ndarray:
     """Stationary weighted Jacobi smoother for the fluid-dominated system."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
-    omega = 0.8  # Weighted Jacobi damping parameter
+    omega = OMEGA_JACOBI
 
     def body_fun(i, e_val):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
@@ -97,7 +99,7 @@ def v_cycle(
     """
     dx_l = dx_fine * (2**level)
     h3_l = h3_hierarchy[level]
-    K_00_l = (8.0 * dx_l / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
+    K_00_l = boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
         # Coarsest grid 50 iterations of Jacobi smoothing
@@ -165,7 +167,7 @@ def solve_pressure(
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, K_fft, dt, dx, stokes)
 
-    pts_near_contact = 32
+    pts_near_contact = PTS_NEAR_CONTACT
     ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)
     target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
     max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))

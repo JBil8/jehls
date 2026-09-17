@@ -10,7 +10,7 @@ def get_impact_restitution_objective(initial_impact_velocity=-1.0, maximize=Fals
 
     def update_fn(carry, history_chunk):
         # Overwrite with the last velocity of the current chunk
-        return history_chunk[1][-1]
+        return history_chunk.V[-1]
 
     def finalize_fn(final_v):
         restitution = jnp.maximum(0.0, final_v) / jnp.abs(initial_impact_velocity)
@@ -29,8 +29,8 @@ def get_tribology_friction_objective(maximize=False, warmup_chunks=20):
     def update_fn(metric_state, history_chunk):
         acc_fric, chunk_idx = metric_state
 
-        # history_chunk[2] is Fx (tangential force). Average it over the current chunk.
-        chunk_mean = jnp.mean(history_chunk[2])
+        # Fx (tangential force). Average it over the current chunk.
+        chunk_mean = jnp.mean(history_chunk.Fx)
 
         # Only add to the accumulator if we have passed the warmup phase
         new_acc = lax.cond(

@@ -4,6 +4,34 @@ from enum import Enum
 from jax.tree_util import register_pytree_node_class
 
 
+def pytree_config(static_fields: tuple[str, ...]):
+    """Class decorator registering a frozen dataclass as a JAX pytree.
+
+    Fields named in ``static_fields`` become aux_data (traced statically, e.g.
+    array shapes); every other field becomes a child (traced dynamically).
+    """
+
+    def decorate(cls):
+        static = tuple(f for f in cls.__dataclass_fields__ if f in static_fields)
+        dynamic = tuple(f for f in cls.__dataclass_fields__ if f not in static_fields)
+
+        def tree_flatten(self):
+            children = tuple(getattr(self, f) for f in dynamic)
+            aux_data = tuple(getattr(self, f) for f in static)
+            return children, aux_data
+
+        def tree_unflatten(aux_data, children):
+            kwargs = dict(zip(static, aux_data, strict=True))
+            kwargs.update(dict(zip(dynamic, children, strict=True)))
+            return cls(**kwargs)
+
+        cls.tree_flatten = tree_flatten
+        cls.tree_unflatten = staticmethod(tree_unflatten)
+        return register_pytree_node_class(cls)
+
+    return decorate
+
+
 class IntegrationScheme(Enum):
     INERTIAL = "inertial"
     LOAD_CONTROL = "load_control"
@@ -26,7 +54,7 @@ class PatternType(Enum):
     SPIRAL = "spiral"
 
 
-@register_pytree_node_class
+@pytree_config(static_fields=("N",))
 @dataclass(frozen=True, eq=False)
 class GridConfig:
     N: int = 128
@@ -36,27 +64,15 @@ class GridConfig:
     def dx(self) -> float:
         return self.L / self.N
 
-    def tree_flatten(self):
-        # Dynamic: physical dimensions
-        children = (self.L,)
-        # Static: grid resolution (dictates array shapes)
-        aux_data = (self.N,)
-        return (children, aux_data)
 
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        (N,) = aux_data
-        (L,) = children
-        return cls(N=N, L=L)
-
-
-@register_pytree_node_class
+@pytree_config(static_fields=("scheme",))
 @dataclass(frozen=True, eq=False)
 class PhysicsConfig:
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
     stokes: float = 100.0
     mass: float = 1.0  # for inertial scheme, need to adjust for others
-    target_load: float = 0.0  # for load control and inertial schemes (should be 2 * pi / 3 for a Hertzian contact)
+    # target_load: 2 * pi / 3 for a Hertzian contact (load control and inertial schemes)
+    target_load: float = 0.0
     beta_sliding: float = 0.0  # for tribology and steady sliding scenarios
     thermal_factor: float = 0.0  # for leidenfrost scenario
     prescribed_v: float = 0.0  # for prescribed kinematics scheme
@@ -65,43 +81,8 @@ class PhysicsConfig:
     def lambda_lub(self) -> float:
         return 1.0 / self.stokes if self.stokes > 0 else 0.0
 
-    def tree_flatten(self):
-        # Dynamic: physics parameters
-        children = (
-            self.stokes,
-            self.mass,
-            self.target_load,
-            self.beta_sliding,
-            self.thermal_factor,
-            self.prescribed_v,
-        )
-        # Static: integration scheme
-        aux_data = (self.scheme,)
-        return (children, aux_data)
 
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        (scheme,) = aux_data
-        (
-            stokes,
-            mass,
-            target_load,
-            beta_sliding,
-            thermal_factor,
-            prescribed_v,
-        ) = children
-        return cls(
-            scheme=scheme,
-            stokes=stokes,
-            mass=mass,
-            target_load=target_load,
-            beta_sliding=beta_sliding,
-            thermal_factor=thermal_factor,
-            prescribed_v=prescribed_v,
-        )
-
-
-@register_pytree_node_class
+@pytree_config(static_fields=("shape_type", "n_lobs", "add_roughness"))
 @dataclass(frozen=True, eq=False)
 class ShapeConfig:
     n: float = 2.0
@@ -112,29 +93,8 @@ class ShapeConfig:
     add_roughness: bool = False
     roughness_amp: float = 0.001
 
-    def tree_flatten(self):
-        # Dynamic: geometric coefficients
-        children = (self.n, self.aspect_ratio, self.A_lobs, self.roughness_amp)
-        # Static: shape type, lobe count, boolean flags
-        aux_data = (self.shape_type, self.n_lobs, self.add_roughness)
-        return (children, aux_data)
 
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        (shape_type, n_lobs, add_roughness) = aux_data
-        (n, aspect_ratio, A_lobs, roughness_amp) = children
-        return cls(
-            shape_type=shape_type,
-            n_lobs=n_lobs,
-            add_roughness=add_roughness,
-            n=n,
-            aspect_ratio=aspect_ratio,
-            A_lobs=A_lobs,
-            roughness_amp=roughness_amp,
-        )
-
-
-@register_pytree_node_class
+@pytree_config(static_fields=("pattern_enable", "pattern_type"))
 @dataclass(frozen=True, eq=False)
 class PatternConfig:
     pattern_enable: bool = False
@@ -148,50 +108,22 @@ class PatternConfig:
     n_spiral: int = 1  # for spiral pattern
     ring_radius: float = 1.0  # for ring defect pattern
 
-    def tree_flatten(self):
-        # Dynamic: pattern dimensions
-        children = (
-            self.pattern_amp,
-            self.pattern_width,
-            self.wavelength,
-            self.start_x,
-            self.phase_shift,
-            self.angle,
-            self.n_spiral,
-            self.ring_radius,
-        )
-        # Static: pattern_enable flag and pattern type
-        aux_data = (self.pattern_enable, self.pattern_type)
-        return (children, aux_data)
 
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        (pattern_enable, pattern_type) = aux_data
-        (
-            pattern_amp,
-            pattern_width,
-            wavelength,
-            start_x,
-            phase_shift,
-            angle,
-            n_spiral,
-            ring_radius,
-        ) = children
-        return cls(
-            pattern_enable=pattern_enable,
-            pattern_type=pattern_type,
-            pattern_amp=pattern_amp,
-            pattern_width=pattern_width,
-            wavelength=wavelength,
-            start_x=start_x,
-            phase_shift=phase_shift,
-            angle=angle,
-            n_spiral=n_spiral,
-            ring_radius=ring_radius,
-        )
-
-
-@register_pytree_node_class
+@pytree_config(
+    static_fields=(
+        "dt",
+        "tolerance",
+        "NT_ini",
+        "NT_total",
+        "chunk_size",
+        "max_iter",
+        "grid_save_interval",
+        "scenario",
+        "seed",
+        "use_pc",
+        "use_cavitation",
+    )
+)
 @dataclass(frozen=True, eq=False)
 class SimulationConfig:
     dt: float = 1e-2
@@ -206,55 +138,3 @@ class SimulationConfig:
     seed: int = 42
     use_pc: bool = False  # predictor-corrector flag
     use_cavitation: bool = False  # cavitation flag
-
-    def tree_flatten(self):
-        # Dynamic
-        children = self.initial_gap
-
-        # Static: Loop bounds, iteration counts, and integer flags
-        aux_data = (
-            self.dt,
-            self.tolerance,
-            self.NT_ini,
-            self.NT_total,
-            self.chunk_size,
-            self.max_iter,
-            self.grid_save_interval,
-            self.scenario,
-            self.seed,
-            self.use_pc,
-            self.use_cavitation,
-        )
-        return (children, aux_data)
-
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        (
-            NT_ini,
-            NT_total,
-            chunk_size,
-            max_iter,
-            grid_save_interval,
-            dt,
-            tolerance,
-            scenario,
-            seed,
-            use_pc,
-            use_cavitation,
-        ) = aux_data
-        (initial_gap,) = children
-
-        return cls(
-            NT_ini=NT_ini,
-            NT_total=NT_total,
-            chunk_size=chunk_size,
-            max_iter=max_iter,
-            dt=dt,
-            tolerance=tolerance,
-            grid_save_interval=grid_save_interval,
-            initial_gap=initial_gap,
-            scenario=scenario,
-            seed=seed,
-            use_pc=use_pc,
-            use_cavitation=use_cavitation,
-        )

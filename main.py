@@ -15,13 +15,12 @@ from config import (
     ShapeConfig,
     SimulationConfig,
 )
-from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
+from src.constants import NUM_PROFILE_SNAPSHOTS
+from src.physics.elasticity import compute_deformation
 from src.physics.engine import make_chunk_step
-from src.physics.initialization import get_initialization_arrays
+from src.physics.initialization import get_initialization_arrays, setup_domain
 from src.physics.shapes import (
-    apply_fractal_roughness,
     compute_dynamic_shape,
-    generate_base_shape,
 )
 from src.solvers.linear import solve_pressure
 from src.state import create_initial_state
@@ -58,16 +57,9 @@ def main():
     sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
-    x = (
-        jnp.linspace(-grid_cfg.L / 2, grid_cfg.L / 2, grid_cfg.N, endpoint=False)
-        + grid_cfg.dx / 2
+    x, X, Y, base_shape, static_shape, K_fft = setup_domain(
+        grid_cfg, shape_cfg, jax.random.PRNGKey(sim_cfg.seed)
     )
-    X, Y = jnp.meshgrid(x, x, indexing="ij")
-
-    base_shape = generate_base_shape(X, Y, shape_cfg)
-    key = jax.random.PRNGKey(sim_cfg.seed)
-    static_shape = apply_fractal_roughness(base_shape, X, Y, shape_cfg, key)
-    K_fft = precompute_elastic_kernels(grid_cfg.N, grid_cfg.dx)
 
     Time_ini, Beta_ini, Load_ini, D_ini, V_ini, X_shift_ini = get_initialization_arrays(
         sim_cfg, phys_cfg, shape_cfg
@@ -156,12 +148,13 @@ def main():
     t0 = time.perf_counter()
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
     print(
-        f"Simulating {sim_cfg.NT_total} coupled steps on {jax.devices()[0].platform} across {num_chunks} chunks..."
+        f"Simulating {sim_cfg.NT_total} coupled steps on {jax.devices()[0].platform}"
+        f" across {num_chunks} chunks..."
     )
 
     profiling_enabled = args.profile
     base_profile_dir = getattr(args, "profile_dir", os.path.join(run_dir, "tb_profile"))
-    num_snapshots = 10
+    num_snapshots = NUM_PROFILE_SNAPSHOTS
     profile_interval = max(1, num_chunks // num_snapshots)
 
     for chunk_idx in tqdm(range(num_chunks)):
@@ -169,7 +162,7 @@ def main():
         is_profiling_chunk = profiling_enabled and (chunk_idx % profile_interval == 0)
 
         if is_profiling_chunk:
-            # Create a unique sub-directory for this snapshot so TensorBoard separates them cleanly
+            # Unique sub-dir per snapshot so TensorBoard separates them cleanly
             current_trace_dir = os.path.join(base_profile_dir, f"chunk_{chunk_idx:04d}")
             jax.profiler.start_trace(current_trace_dir)
 
@@ -178,7 +171,7 @@ def main():
             state, history = chunk_step_fn(state)
 
             if is_profiling_chunk:
-                # Force CPU-GPU sync to accurately frame the step duration in the profiler
+                # Force CPU-GPU sync to frame the step duration in the profiler
                 jax.block_until_ready(state)
 
         (
@@ -225,7 +218,8 @@ def main():
             restitution_coefficient = float(state.V)
 
             print(
-                f"\nRebound detected early at t={state.t:.3f}, restitution coefficient: {restitution_coefficient:.3f}"
+                f"\nRebound detected early at t={state.t:.3f}, "
+                f"restitution coefficient: {restitution_coefficient:.3f}"
             )
             break
 

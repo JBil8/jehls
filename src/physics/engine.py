@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 import jax
 import jax.numpy as jnp
 
@@ -12,6 +14,41 @@ from src.physics.elasticity import compute_deformation
 from src.physics.lubrication import compute_tangential_forces
 from src.physics.shapes import compute_dynamic_shape
 from src.solvers.linear import solve_pressure
+
+
+class ChunkHistory(NamedTuple):
+    """Per-step diagnostics; lax.scan stacks each field along axis 0."""
+
+    D: jax.Array
+    V: jax.Array
+    Fx: jax.Array
+    Fy: jax.Array
+    residual: jax.Array
+    t: jax.Array
+    Force: jax.Array
+    hc: jax.Array
+    hmin: jax.Array
+    x_shift: jax.Array
+
+
+def compute_scheme_velocity(
+    scheme: IntegrationScheme,
+    prev_V,
+    Force,
+    phys_cfg: PhysicsConfig,
+    dt: float,
+    solver_V=None,
+):
+    """Velocity update per integration scheme; LOAD_CONTROL takes the solver's V."""
+    if scheme == IntegrationScheme.LOAD_CONTROL:
+        return solver_V
+    elif scheme == IntegrationScheme.INERTIAL:
+        net_force = Force - phys_cfg.target_load
+        return prev_V + (net_force / phys_cfg.mass) * dt
+    elif scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
+        return phys_cfg.prescribed_v
+    else:
+        raise ValueError(f"Unknown integration scheme: {scheme}")
 
 
 def make_chunk_step(
@@ -60,15 +97,14 @@ def make_chunk_step(
         if sim_cfg.use_pc:
             # Intermediate Geometry Update
             w_guess_val = compute_deformation(p_guess, K_fft)
-
-            if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-                V_inter = V_guess
-            elif phys_cfg.scheme == IntegrationScheme.INERTIAL:
-                Force_guess = jnp.sum(p_guess) * grid.dx**2
-                net_force_guess = Force_guess - phys_cfg.target_load
-                V_inter = state.V + (net_force_guess / phys_cfg.mass) * sim_cfg.dt
-            elif phys_cfg.scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
-                V_inter = phys_cfg.prescribed_v
+            V_inter = compute_scheme_velocity(
+                phys_cfg.scheme,
+                state.V,
+                jnp.sum(p_guess) * grid.dx**2,
+                phys_cfg,
+                sim_cfg.dt,
+                solver_V=V_guess,
+            )
 
             D_guess = state.D + V_inter * sim_cfg.dt
             h_guess = D_guess + current_rigid_shape + w_guess_val
@@ -91,9 +127,9 @@ def make_chunk_step(
                 grid_cfg=grid,
                 tol=sim_cfg.tolerance,
                 maxiter=sim_cfg.max_iter,
-            target_load=phys_cfg.target_load,
-            use_cavitation=sim_cfg.use_cavitation,
-        )
+                target_load=phys_cfg.target_load,
+                use_cavitation=sim_cfg.use_cavitation,
+            )
 
         else:
             # Bypass corrector
@@ -106,14 +142,9 @@ def make_chunk_step(
         # =================================================================
         w_new = compute_deformation(p_final, K_fft)
         Force = jnp.sum(p_final) * grid.dx**2
-
-        if phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-            V_new = V_final
-        elif phys_cfg.scheme == IntegrationScheme.INERTIAL:
-            net_force = Force - phys_cfg.target_load
-            V_new = state.V + (net_force / phys_cfg.mass) * sim_cfg.dt
-        elif phys_cfg.scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
-            V_new = phys_cfg.prescribed_v
+        V_new = compute_scheme_velocity(
+            phys_cfg.scheme, state.V, Force, phys_cfg, sim_cfg.dt, solver_V=V_final
+        )
 
         D_new = state.D + V_new * sim_cfg.dt
         h_new = D_new + current_rigid_shape + w_new
@@ -132,17 +163,17 @@ def make_chunk_step(
             beta_y=0.0,
         )
 
-        history = (
-            state.D,
-            V_new,
-            Fx,
-            Fy,
-            final_residual,
-            state.t + sim_cfg.dt,
-            Force,
-            hc,
-            hmin,
-            x_shift_new,
+        history = ChunkHistory(
+            D=state.D,
+            V=V_new,
+            Fx=Fx,
+            Fy=Fy,
+            residual=final_residual,
+            t=state.t + sim_cfg.dt,
+            Force=Force,
+            hc=hc,
+            hmin=hmin,
+            x_shift=x_shift_new,
         )
 
         state_next = state.replace(

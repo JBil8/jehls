@@ -2,6 +2,15 @@ import jax.numpy as jnp
 from jax import jit, named_scope
 
 
+def boussinesq_cell_k0(dx: float) -> float:
+    """Central-cell Boussinesq self-response scaled by the 2/pi^2 prefactor.
+
+    Equals (2/pi^2) * 4*dx*ln(1+sqrt(2)) -- the cell integral used in
+    precompute_elastic_kernels before the prefactor is applied.
+    """
+    return (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
+
+
 def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     """
     Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
