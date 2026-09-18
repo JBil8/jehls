@@ -40,8 +40,10 @@ SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # backward pass is traced as ONE XLA program (jax.value_and_grad through the
 # unrolled sim), so compile time scales with NT_total and is the binding
 # constraint. VRAM is fine: the double jax.checkpoint plus implicit-diff CG
-# keeps the backward overhead to the per-chunk state saves (~190 MB at N=512
-# with 30 chunks of 50 steps).
+# keeps the backward program's XLA temp to ~420 MiB vs ~53 MiB forward-only at
+# N=512 (2-chunk sweep; the smi peak including the ~640 MiB context floor is
+# 918 -> 1416 MiB). See benchmarks/memory_profile.sh for the full three-tier
+# memory report.
 uv run python optimize.py \
 --scenario tribology \
     --scheme load_control \

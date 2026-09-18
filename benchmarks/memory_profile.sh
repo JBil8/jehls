@@ -37,7 +37,7 @@ measure_one() {
     if [ $STATUS -ne 0 ]; then
         echo "CRASH (Likely OOM)"
     else
-        sort -nr "$sweep_dir/.peak_log" | head -n 1
+        awk 'NF && $1+0>m {m=$1+0} END {print m+0}' "$sweep_dir/.peak_log"
     fi
 }
 
@@ -58,7 +58,7 @@ measure_one_logged() {
         echo "CRASH (Likely OOM)"
         return
     fi
-    sort -nr "$sweep_dir/.peak_log" | head -n 1
+    awk 'NF && $1+0>m {m=$1+0} END {print m+0}' "$sweep_dir/.peak_log"
     sed 's/^/    /' "$LOG_FILE"
 }
 
