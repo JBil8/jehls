@@ -10,7 +10,7 @@ from optimization.objectives import (
 
 BOUNDS = {
     "pattern_amp": (0.0, 0.1),
-    "wavelength": (1.0, 5.0),
+    "wavelength": (0.1, 1.0),
     "angle": (0.0, jnp.pi / 2),
 }
 
@@ -37,6 +37,6 @@ if __name__ == "__main__":
         bounds=BOUNDS,
         injection_fn=injection_fn,
         objective_fns=get_tribology_friction_objective(warmup_chunks=14),
-        num_steps=50,
+        num_steps=60,
         lr=0.1,
     )

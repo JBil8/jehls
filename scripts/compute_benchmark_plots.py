@@ -86,8 +86,10 @@ ax1.plot(
     scale_factor * (N_vals**2),
     "--",
     color="gray",
-    label=r"$\mathcal{O}(N^2)$ Ideal Scaling",
+    label=r"$\mathcal{O}(N^2)$",
 )
+
+ax1.set_ylim(0.005, np.max(times) * 1.3)
 
 # Secondary axis for iterations
 ax2 = ax1.twinx()
