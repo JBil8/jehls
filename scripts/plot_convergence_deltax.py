@@ -9,7 +9,7 @@ import numpy as np
 # Allow running this file directly from any directory (e.g. `uv run python scripts/...`)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.utils.cli import get_parser, setup_run_env  # noqa: E402
+from src.utils.cli import get_parser, setup_run_env
 
 
 def restrict_field(p_fine: np.ndarray, target_N: int) -> np.ndarray:

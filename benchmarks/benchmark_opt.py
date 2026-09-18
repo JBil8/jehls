@@ -16,11 +16,11 @@ from config import (
     PhysicsConfig,
     ShapeConfig,
     SimulationConfig,
-)  # noqa: E402
-from optimization.loss import create_loss_function  # noqa: E402
-from optimization.objectives import get_impact_restitution_objective  # noqa: E402
-from src.physics.initialization import setup_domain  # noqa: E402
-from src.utils.cli import build_config, get_parser  # noqa: E402
+)
+from optimization.loss import create_loss_function
+from optimization.objectives import get_impact_restitution_objective
+from src.physics.initialization import setup_domain
+from src.utils.cli import build_config, get_parser
 
 jax.config.update("jax_enable_x64", True)
 

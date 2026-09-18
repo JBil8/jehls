@@ -40,6 +40,27 @@ measure_one() {
     fi
 }
 
+# Same as measure_one, but keeps the command's stdout as a benchmark log and
+# appends it (indented) after the peak line. Used for cases whose scripts
+# print program-level XLA memory statistics.
+measure_one_logged() {
+    local LOG_FILE=$1
+    shift
+    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
+        -lms 100 > "$sweep_dir/.peak_log" &
+    local SMI_PID=$!
+    "$@" > "$LOG_FILE" 2>&1
+    local STATUS=$?
+    kill $SMI_PID 2>/dev/null
+    wait $SMI_PID 2>/dev/null || true
+    if [ $STATUS -ne 0 ]; then
+        echo "CRASH (Likely OOM)"
+        return
+    fi
+    sort -nr "$sweep_dir/.peak_log" | head -n 1
+    sed 's/^/    /' "$LOG_FILE"
+}
+
 # Cases share the same few-steps / chunk_size flags so the peak VRAM columns
 # are directly comparable:
 #   impact_fwd  : forward-only inertial impact
@@ -99,6 +120,86 @@ for N in "${OPT_N[@]}"; do
         --NT_ini 2 \
         --NT_total 100 \
         --chunk_size 50)"
+done
+
+# Apples-to-apples program-level comparison: both executables are built by
+# benchmark_memory_ad.py at matched flags, so the only difference between the
+# two cases is the AD extension of the same loss program. Each part also
+# prints XLA buffer assignment (temp/args/out MiB) below its nvidia-smi peak,
+# which reports program memory without the ~640 MiB CUDA-context floor that
+# compresses the raw ratios of the sweep above (program-level regime: the fwd
+# XLA temp is a fraction of the nvidia-smi peak).
+for N in "${OPT_N[@]}"; do
+    LOG="$sweep_dir/mem_ad_impact_${N}_fwd.log"
+    printf "mem_ad_impact_fwd | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
+        --scenario impact \
+        --scheme inertial \
+        --stokes 1000.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --chunk_size 50 \
+        --part fwd)"
+done
+
+for N in "${OPT_N[@]}"; do
+    LOG="$sweep_dir/mem_ad_impact_${N}_grad.log"
+    printf "mem_ad_impact_grad | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
+        --scenario impact \
+        --scheme inertial \
+        --stokes 1000.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --chunk_size 50 \
+        --part grad)"
+done
+
+# Real optimization workload shape: load_control doubles the CG solves per
+# step and use_pc doubles the solve passes, so this pair matches
+# submit_optimization.sh's scheme rather than the impact sweep above.
+for N in "${OPT_N[@]}"; do
+    LOG="$sweep_dir/mem_ad_tribo_${N}_fwd.log"
+    printf "mem_ad_tribo_fwd | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
+        --scenario tribology \
+        --scheme load_control \
+        --stokes 1.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --beta_sliding 1.0 \
+        --target_load 2.09 \
+        --use_pc True \
+        --chunk_size 50 \
+        --part fwd)"
+done
+
+for N in "${OPT_N[@]}"; do
+    LOG="$sweep_dir/mem_ad_tribo_${N}_grad.log"
+    printf "mem_ad_tribo_grad | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
+        --scenario tribology \
+        --scheme load_control \
+        --stokes 1.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --beta_sliding 1.0 \
+        --target_load 2.09 \
+        --use_pc True \
+        --chunk_size 50 \
+        --part grad)"
 done
 
 set -e

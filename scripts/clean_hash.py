@@ -7,7 +7,7 @@ import h5py
 # Allow running this file directly from any directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.utils.cli import generate_context_aware_hash  # noqa: E402
+from src.utils.cli import generate_context_aware_hash
 
 
 def main():

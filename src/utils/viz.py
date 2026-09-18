@@ -11,9 +11,9 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-from config import PatternConfig, ShapeConfig  # noqa: E402
-from src.physics.shapes import compute_dynamic_shape, generate_base_shape  # noqa: E402
-from src.utils.cli import build_config, get_parser, setup_run_env  # noqa: E402
+from config import PatternConfig, ShapeConfig
+from src.physics.shapes import compute_dynamic_shape, generate_base_shape
+from src.utils.cli import build_config, get_parser, setup_run_env
 
 
 def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> None:
