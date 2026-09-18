@@ -5,6 +5,8 @@ import time
 import jax
 import jax.numpy as jnp
 
+jax.config.update("jax_enable_x64", True)
+
 
 def run_compute_bench(N: int, device_type: str, out_file: str):
     try:

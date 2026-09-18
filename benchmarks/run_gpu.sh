@@ -7,8 +7,10 @@
 #SBATCH --time=02:00:00
 #SBATCH --output=benchmarks/gpu_bench_%j.out
 
-# Activate your environment and load CUDA modules here
-# module load cuda/...
+#do NOT load system CUDA modules, it will conflict with the environment CUDA version
+module purge
+
+export JAX_ENABLE_X64="True"
 
 OUT_FILE="benchmarks/gpu_results.csv"
 

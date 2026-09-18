@@ -19,6 +19,7 @@ for N in 128 256 512 1024 2048 4096 8192; do
 
     for THREADS in $THREADS_LIST; do
         export JAX_PLATFORMS=cpu
+        export JAX_ENABLE_X64="True"
         export OMP_NUM_THREADS=$THREADS
         export OPENBLAS_NUM_THREADS=$THREADS
         export MKL_NUM_THREADS=$THREADS

@@ -2,6 +2,8 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
+jax.config.update("jax_enable_x64", True)
+
 
 def check_cg_adjoint():
     def simple_solve(b):

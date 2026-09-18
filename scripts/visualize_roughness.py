@@ -2,6 +2,8 @@ import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 
+jax.config.update("jax_enable_x64", True)
+
 
 def generate_flat_fractal_roughness(
     key: jax.Array, N: int, L: float, rms_amplitude: float, H: float

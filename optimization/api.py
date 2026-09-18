@@ -1,3 +1,8 @@
+import os
+
+# Force JAX to use 64-bit precision at the environment level before it loads
+os.environ["JAX_ENABLE_X64"] = "True"
+
 import jax
 
 from config import (

@@ -13,6 +13,8 @@ from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import precompute_elastic_kernels
 from src.solvers.linear import solve_pressure
 
+jax.config.update("jax_enable_x64", True)
+
 
 def run_benchmark(N: int, device_type: str, out_file: str):
     # Force exactly maxiter iterations
