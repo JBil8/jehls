@@ -12,8 +12,9 @@
 # Exit on error
 set -e
 
-# Pin the job CWD to the repo root so this works from any submission directory
-cd "$(dirname "$0")/.."
+# Sbatch spools the batch script, so $0 does not point at the repo copy;
+# restore the invocation directory (submit from the repo root)
+cd "${SLURM_SUBMIT_DIR:-.}"
 
 module purge
 
