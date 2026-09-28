@@ -26,7 +26,7 @@ from src.solvers.linear import (
 jax.config.update("jax_enable_x64", True)
 
 
-@partial(jax.jit, static_argnames=["maxiter", "use_gmg"])
+@partial(jax.jit, static_argnames=["maxiter", "use_gmg", "grid_cfg"])
 def solve_pressure_benchmark(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -88,7 +88,7 @@ def solve_pressure_benchmark(
 
 
 def run_benchmark(num_runs=10):
-    grid_sizes = [512, 1024, 2048]
+    grid_sizes = [128, 256, 512, 1024, 2048, 4096, 8192]
 
     dt = 0.005
     stokes = 100.0

@@ -174,14 +174,14 @@ def v_cycle(
         jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
     )
 
-    # EXACT residual computation
+    # INEXACT but fast residual computation (diagonal elasticity only)
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
-    elastic_def = compute_deformation(e, k_fft_l)
-    A_e = elastic_def - dt * stokes * fluid_div
+    A_e = K_00_l * e - dt * stokes * fluid_div
     res_l = r - A_e
 
     # Restrict, Recurse, Prolongate
     res_coarse = restrict_residual(res_l)
+
     e_coarse = v_cycle(
         res_coarse,
         h3_hierarchy,
