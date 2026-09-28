@@ -73,17 +73,16 @@ def jacobi_smooth(
     dx: float,
     stokes: float,
     K_00: float,
-    k_fft: jnp.ndarray,
     iterations: int = 2,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using full elastic cross-coupling."""
+    """Stationary weighted Jacobi smoother using ONLY local elastic trace."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
     omega = OMEGA_JACOBI
 
     def body_fun(i, e_val):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
-        elastic_def = compute_deformation(e_val, k_fft)
-        A_e = elastic_def - dt * stokes * fluid_div
+        # Use local trace K_00, completely dropping the FFT here
+        A_e = K_00 * e_val - dt * stokes * fluid_div
         return e_val + omega * (r - A_e) / D
 
     return jax.lax.fori_loop(0, iterations, body_fun, e)
@@ -108,15 +107,15 @@ def v_cycle(
 
     if level == max_levels - 1:
         return jacobi_smooth(
-            jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=50
+            jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50
         )
 
-    # Pre-smooth
+    # Pre-smooth (Cheap O(N^2) work)
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
     )
 
-    # Compute residual with full operator
+    # Compute EXACT residual with full operator (1 FFT per level)
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
     elastic_def = compute_deformation(e, k_fft_l)
     A_e = elastic_def - dt * stokes * fluid_div
@@ -138,7 +137,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2)
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
 
     return e
 
