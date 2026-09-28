@@ -12,7 +12,7 @@ import jax.numpy as jnp
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
@@ -44,13 +44,38 @@ def solve_pressure_benchmark(
 
     if use_gmg:
         target_coarse_N = 32
-        max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
+        max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)) + 1)
         h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+
+        k_fft_hierarchy = tuple(
+            precompute_elastic_kernels(grid_cfg.N // (2**i), dx * (2**i))
+            for i in range(max_levels)
+        )
+
+        # Build the dense elastic matrix for the coarsest grid exactly once
+        N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
+        N_sq = N_coarsest * N_coarsest
+        k_fft_coarsest = k_fft_hierarchy[-1]
+
+        def apply_elastic_flat(p_flat):
+            p_2d = p_flat.reshape((N_coarsest, N_coarsest))
+            return compute_deformation(p_2d, k_fft_coarsest).flatten()
+
+        dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
 
         def M_op(x):
             return v_cycle(
-                x, h3_hierarchy, dt, dx, stokes, level=0, max_levels=max_levels
+                x,
+                h3_hierarchy,
+                k_fft_hierarchy,
+                dense_elastic_matrix,
+                dt,
+                dx,
+                stokes,
+                level=0,
+                max_levels=max_levels,
             )
+
     else:
         M_op = None
 
@@ -61,7 +86,7 @@ def solve_pressure_benchmark(
 
 
 def run_benchmark(num_runs=10):
-    grid_sizes = [128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+    grid_sizes = [1024]  # , 512, 1024, 2048, 4096, 8192, 16384]
 
     dt = 0.005
     stokes = 100.0

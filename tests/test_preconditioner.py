@@ -3,10 +3,11 @@ import jax.numpy as jnp
 import jax.scipy.sparse.linalg as jsp_linalg
 import numpy as np
 
-from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.physics.lubrication import restrict_conductivity
 from src.physics.residuals import apply_linear_operator
 from src.solvers.linear import (
+    apply_fluid_operator,
     compute_jacobi_preconditioner,
     prolongate_correction,
     restrict_residual,
@@ -62,17 +63,37 @@ def test_v_cycle_execution():
     h3_2 = restrict_conductivity(h3_1)
     hierarchy = (h3_fine, h3_1, h3_2)
 
+    max_levels = len(hierarchy)
+
     # Build the corresponding elastic kernel hierarchy
     k_fft_hierarchy = tuple(
         precompute_elastic_kernels(N // (2**i), dx * (2**i)) for i in range(3)
     )
+
+    N_coarsest = N // (2 ** (max_levels - 1))
+    N_sq = N_coarsest * N_coarsest
+    k_fft_coarsest = k_fft_hierarchy[-1]
+
+    def apply_elastic_flat(p_flat):
+        p_2d = p_flat.reshape((N_coarsest, N_coarsest))
+        return compute_deformation(p_2d, k_fft_coarsest).flatten()
+
+    dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
 
     dt = 1e-3
     stokes = 1.0
 
     # Execute the unrolled JAX function with the new argument
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
-        r, hierarchy, k_fft_hierarchy, dt, dx, stokes, level=0, max_levels=3
+        r,
+        hierarchy,
+        k_fft_hierarchy,
+        dense_elastic_matrix,
+        dt,
+        dx,
+        stokes,
+        level=0,
+        max_levels=max_levels,
     )
 
     assert e_out.shape == (N, N)
@@ -148,3 +169,68 @@ def test_preconditioner_efficiency():
 
     # Ensure the solver did not undergo a catastrophic breakdown (NaN)
     assert not jnp.isnan(err_prec)
+
+
+def test_dense_matrix_assembly():
+    """
+    Validates that the vmap-over-identity trick correctly extracts the exact
+    dense operator matrices for both the fluid and elastic solvers.
+    """
+    N = 32
+    N_sq = N * N
+    dx = 4.0 / N
+    dt = 1e-3
+    stokes = 100.0
+
+    key = jax.random.PRNGKey(0)
+    # Generate arbitrary valid physical states
+    p_test = jax.random.normal(key, (N, N))
+    h_test = jax.random.uniform(key, (N, N), minval=0.1, maxval=1.0)
+    h3_test = h_test**3
+
+    # ==========================================
+    # 1. Test Fluid Matrix Assembly
+    # ==========================================
+    def apply_fluid_flat(p_flat):
+        p_2d = p_flat.reshape((N, N))
+        div = apply_fluid_operator(p_2d, h3_test, dx)
+        return (-dt * stokes * div).flatten()
+
+    # Matrix-free evaluation
+    res_fluid_free = apply_fluid_flat(p_test.flatten())
+
+    # Dense matrix extraction (Transpose is required because vmap over eye extracts columns into rows)
+    dense_fluid_matrix = jax.vmap(apply_fluid_flat)(jnp.eye(N_sq)).T
+    res_fluid_dense = dense_fluid_matrix @ p_test.flatten()
+
+    np.testing.assert_allclose(
+        res_fluid_free,
+        res_fluid_dense,
+        atol=1e-12,
+        rtol=1e-12,
+        err_msg="Fluid matrix assembly mismatch.",
+    )
+
+    # ==========================================
+    # 2. Test Elastic Matrix Assembly
+    # ==========================================
+    k_fft = precompute_elastic_kernels(N, dx)
+
+    def apply_elastic_flat(p_flat):
+        p_2d = p_flat.reshape((N, N))
+        return compute_deformation(p_2d, k_fft).flatten()
+
+    # Matrix-free evaluation
+    res_elastic_free = apply_elastic_flat(p_test.flatten())
+
+    # Dense matrix extraction
+    dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
+    res_elastic_dense = dense_elastic_matrix @ p_test.flatten()
+
+    np.testing.assert_allclose(
+        res_elastic_free,
+        res_elastic_dense,
+        atol=1e-12,
+        rtol=1e-12,
+        err_msg="Elastic matrix assembly mismatch.",
+    )

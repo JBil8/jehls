@@ -73,16 +73,19 @@ def jacobi_smooth(
     dx: float,
     stokes: float,
     K_00: float,
+    k_fft: jnp.ndarray,  # Bring the true kernel back
     iterations: int = 2,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using ONLY local elastic trace."""
+    """Stationary weighted Jacobi smoother using EXACT elastic residual."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
     omega = OMEGA_JACOBI
 
     def body_fun(i, e_val):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
-        # Use local trace K_00, completely dropping the FFT here
-        A_e = K_00 * e_val - dt * stokes * fluid_div
+        elastic_def = compute_deformation(e_val, k_fft)
+
+        # The exact operator is mandatory to prevent low-frequency divergence
+        A_e = elastic_def - dt * stokes * fluid_div
         return e_val + omega * (r - A_e) / D
 
     return jax.lax.fori_loop(0, iterations, body_fun, e)
@@ -93,6 +96,7 @@ def v_cycle(
     r: jnp.ndarray,
     h3_hierarchy: tuple,
     k_fft_hierarchy: tuple,
+    dense_elastic_matrix: jnp.ndarray,
     dt: float,
     dx_fine: float,
     stokes: float,
@@ -106,16 +110,30 @@ def v_cycle(
     K_00_l = boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
-        return jacobi_smooth(
-            jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=50
-        )
+        N_c = r.shape[0]
+        N_sq = N_c * N_c
 
-    # Pre-smooth (Cheap O(N^2) work)
+        # Re-assemble only the cheap fluid matrix using the updated h3_l
+        def apply_fluid_flat(p_flat):
+            p_2d = p_flat.reshape((N_c, N_c))
+            div = apply_fluid_operator(p_2d, h3_l, dx_l)
+            return (-dt * stokes * div).flatten()
+
+        # vmap over identity constructs the transposed Jacobian. .T recovers it.
+        dense_fluid_matrix = jax.vmap(apply_fluid_flat)(jnp.eye(N_sq)).T
+
+        A_dense = dense_elastic_matrix + dense_fluid_matrix
+
+        # Dense direct solve for the exact coarse correction
+        e_flat = jax.scipy.linalg.solve(A_dense, r.flatten())
+        return e_flat.reshape((N_c, N_c))
+
+    # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2
     )
 
-    # Compute EXACT residual with full operator (1 FFT per level)
+    # Exact residual computation
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
     elastic_def = compute_deformation(e, k_fft_l)
     A_e = elastic_def - dt * stokes * fluid_div
@@ -127,6 +145,7 @@ def v_cycle(
         res_coarse,
         h3_hierarchy,
         k_fft_hierarchy,
+        dense_elastic_matrix,
         dt,
         dx_fine,
         stokes,
@@ -137,7 +156,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2)
 
     return e
 
@@ -177,8 +196,7 @@ def solve_pressure(
     pts_near_contact = PTS_NEAR_CONTACT
     ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)
     target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
-    max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)))
-
+    max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)) + 1)
     # The preconditioner must reflect the updated conductivity guess
     h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
 
@@ -187,11 +205,23 @@ def solve_pressure(
         for i in range(max_levels)
     )
 
+    # Build the dense elastic matrix for the coarsest grid exactly once
+    N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
+    N_sq = N_coarsest * N_coarsest
+    k_fft_coarsest = k_fft_hierarchy[-1]
+
+    def apply_elastic_flat(p_flat):
+        p_2d = p_flat.reshape((N_coarsest, N_coarsest))
+        return compute_deformation(p_2d, k_fft_coarsest).flatten()
+
+    dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
+
     def M_op(x):
         return v_cycle(
             x,
             h3_hierarchy,
             k_fft_hierarchy,
+            dense_elastic_matrix,
             dt,
             dx,
             stokes,
