@@ -54,6 +54,7 @@ def test_v_cycle_execution():
     N = 64
     r = jnp.ones((N, N))
     h = jnp.ones((N, N)) * 2.0
+    dx = 1.0 / N
 
     # Build 3-level hierarchy: 64, 32, 16
     h3_fine = h**3
@@ -61,13 +62,17 @@ def test_v_cycle_execution():
     h3_2 = restrict_conductivity(h3_1)
     hierarchy = (h3_fine, h3_1, h3_2)
 
+    # Build the corresponding elastic kernel hierarchy
+    k_fft_hierarchy = tuple(
+        precompute_elastic_kernels(N // (2**i), dx * (2**i)) for i in range(3)
+    )
+
     dt = 1e-3
-    dx = 1.0 / N
     stokes = 1.0
 
-    # Execute the unrolled JAX function
+    # Execute the unrolled JAX function with the new argument
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
-        r, hierarchy, dt, dx, stokes, level=0, max_levels=3
+        r, hierarchy, k_fft_hierarchy, dt, dx, stokes, level=0, max_levels=3
     )
 
     assert e_out.shape == (N, N)
