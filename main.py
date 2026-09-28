@@ -21,6 +21,11 @@ from config import (
 from src.constants import NUM_PROFILE_SNAPSHOTS
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import run_initialization_phase, setup_domain
+from src.solvers.linear import (
+    build_dense_elastic_matrix,
+    build_elastic_kernel_hierarchy,
+    get_multigrid_levels,
+)
 from src.utils.cli import build_config, get_parser, setup_run_env
 from src.utils.io import StateRecorder, redirect_output
 
@@ -51,6 +56,13 @@ def main():
         grid_cfg, shape_cfg, jax.random.PRNGKey(sim_cfg.seed)
     )
 
+    # Step-invariant preconditioner data, built once for the whole run
+    multigrid_levels = get_multigrid_levels(grid_cfg)
+    k_fft_hierarchy = build_elastic_kernel_hierarchy(k_fft, grid_cfg, multigrid_levels)
+    dense_elastic_matrix = build_dense_elastic_matrix(
+        k_fft_hierarchy[-1], grid_cfg.N // (2 ** (multigrid_levels - 1))
+    )
+
     # Initialize the direct-to-disk recorder
     recorder = StateRecorder(
         filename=os.path.join(run_dir, "data.h5"),
@@ -63,7 +75,17 @@ def main():
 
     # ----------------- INITIALIZATION PHASE -----------------
     state = run_initialization_phase(
-        X, Y, static_shape, k_fft, grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg
+        X,
+        Y,
+        static_shape,
+        k_fft,
+        grid_cfg,
+        phys_cfg,
+        shape_cfg,
+        pattern_cfg,
+        sim_cfg,
+        k_fft_hierarchy=k_fft_hierarchy,
+        dense_elastic_matrix=dense_elastic_matrix,
     )
 
     # ----------------- MAIN SIMULATION LOOP -----------------
@@ -71,7 +93,16 @@ def main():
     print(f"Compiling {platform} chunk loop...")
     chunk_step_fn = jax.jit(
         make_chunk_step(
-            X, Y, static_shape, pattern_cfg, k_fft, phys_cfg, grid_cfg, sim_cfg
+            X,
+            Y,
+            static_shape,
+            pattern_cfg,
+            k_fft,
+            phys_cfg,
+            grid_cfg,
+            sim_cfg,
+            k_fft_hierarchy=k_fft_hierarchy,
+            dense_elastic_matrix=dense_elastic_matrix,
         )
     )
 

@@ -8,6 +8,8 @@ from src.physics.lubrication import restrict_conductivity
 from src.physics.residuals import apply_linear_operator
 from src.solvers.linear import (
     apply_fluid_operator,
+    build_dense_elastic_matrix,
+    build_dense_fluid_matrix,
     compute_jacobi_preconditioner,
     prolongate_correction,
     restrict_residual,
@@ -56,6 +58,8 @@ def test_v_cycle_execution():
     r = jnp.ones((N, N))
     h = jnp.ones((N, N)) * 2.0
     dx = 1.0 / N
+    dt = 1e-3
+    stokes = 1.0
 
     # Build 3-level hierarchy: 64, 32, 16
     h3_fine = h**3
@@ -71,24 +75,25 @@ def test_v_cycle_execution():
     )
 
     N_coarsest = N // (2 ** (max_levels - 1))
-    N_sq = N_coarsest * N_coarsest
     k_fft_coarsest = k_fft_hierarchy[-1]
 
-    def apply_elastic_flat(p_flat):
-        p_2d = p_flat.reshape((N_coarsest, N_coarsest))
-        return compute_deformation(p_2d, k_fft_coarsest).flatten()
+    h3_coarsest = hierarchy[-1]
+    dx_coarsest = dx * (2 ** (max_levels - 1))
 
-    dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
+    dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
+    dense_fluid_matrix = build_dense_fluid_matrix(h3_coarsest, dx_coarsest, dt, stokes)
 
-    dt = 1e-3
-    stokes = 1.0
+    A_dense = dense_elastic_matrix + dense_fluid_matrix
 
-    # Execute the unrolled JAX function with the new argument
+    # Pre-factorize the matrix for O(N^2) back-substitution
+    A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
+
+    # Execute the unrolled JAX function with the extracted array
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
         r,
         hierarchy,
         k_fft_hierarchy,
-        dense_elastic_matrix,
+        A_cho_mat,
         dt,
         dx,
         stokes,
@@ -199,7 +204,8 @@ def test_dense_matrix_assembly():
     # Matrix-free evaluation
     res_fluid_free = apply_fluid_flat(p_test.flatten())
 
-    # Dense matrix extraction (Transpose is required because vmap over eye extracts columns into rows)
+    # Dense matrix extraction (vmap over eye extracts columns into rows; the
+    # transpose recovers the matrix)
     dense_fluid_matrix = jax.vmap(apply_fluid_flat)(jnp.eye(N_sq)).T
     res_fluid_dense = dense_fluid_matrix @ p_test.flatten()
 
@@ -209,6 +215,16 @@ def test_dense_matrix_assembly():
         atol=1e-12,
         rtol=1e-12,
         err_msg="Fluid matrix assembly mismatch.",
+    )
+
+    # Direct stencil-scatter assembly must match the vmap-over-identity extraction
+    dense_fluid_direct = build_dense_fluid_matrix(h3_test, dx, dt, stokes)
+    np.testing.assert_allclose(
+        dense_fluid_direct,
+        dense_fluid_matrix,
+        atol=1e-12,
+        rtol=1e-12,
+        err_msg="Direct fluid stencil assembly mismatch.",
     )
 
     # ==========================================

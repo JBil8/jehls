@@ -16,7 +16,12 @@ from src.physics.shapes import (
     compute_dynamic_shape,
     generate_base_shape,
 )
-from src.solvers.linear import solve_pressure
+from src.solvers.linear import (
+    build_dense_elastic_matrix,
+    build_elastic_kernel_hierarchy,
+    get_multigrid_levels,
+    solve_pressure,
+)
 from src.state import SimulationState, create_initial_state
 from src.utils.grid import grid_coords
 
@@ -119,6 +124,8 @@ def run_initialization_phase(
     shape_cfg: ShapeConfig,
     pattern_cfg: PatternConfig,
     sim_cfg: SimulationConfig,
+    k_fft_hierarchy=None,
+    dense_elastic_matrix=None,
 ) -> SimulationState:
     """
     Runs the startup steps that ramp impact / sliding conditions before the
@@ -133,6 +140,18 @@ def run_initialization_phase(
 
     print(f"Executing {sim_cfg.scenario} initialization phase...")
     is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
+
+    if k_fft_hierarchy is None or dense_elastic_matrix is None:
+        multigrid_levels = get_multigrid_levels(grid_cfg)
+        if k_fft_hierarchy is None:
+            k_fft_hierarchy = build_elastic_kernel_hierarchy(
+                k_fft, grid_cfg, multigrid_levels
+            )
+        if dense_elastic_matrix is None:
+            n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
+            dense_elastic_matrix = build_dense_elastic_matrix(
+                k_fft_hierarchy[-1], n_coarsest
+            )
 
     for i in range(sim_cfg.NT_ini):
         current_rigid_shape = compute_dynamic_shape(
@@ -160,6 +179,8 @@ def run_initialization_phase(
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             use_cavitation=sim_cfg.use_cavitation,
+            k_fft_hierarchy=k_fft_hierarchy,
+            dense_elastic_matrix=dense_elastic_matrix,
         )
 
         w_new = compute_deformation(p_new, k_fft)

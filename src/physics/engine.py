@@ -11,7 +11,12 @@ from config import (
 from src.physics.elasticity import compute_deformation
 from src.physics.lubrication import compute_tangential_forces
 from src.physics.shapes import compute_dynamic_shape
-from src.solvers.linear import solve_pressure
+from src.solvers.linear import (
+    build_dense_elastic_matrix,
+    build_elastic_kernel_hierarchy,
+    get_multigrid_levels,
+    solve_pressure,
+)
 from src.state import ChunkHistory
 
 
@@ -44,7 +49,22 @@ def make_chunk_step(
     phys_cfg: PhysicsConfig,
     grid_cfg: GridConfig,
     sim_cfg: SimulationConfig,
+    k_fft_hierarchy=None,
+    dense_elastic_matrix=None,
 ):
+    # Hoist step-invariant preconditioner data to closure-creation time so it
+    # is embedded in the chunk-loop program once instead of per solve call.
+    if k_fft_hierarchy is None or dense_elastic_matrix is None:
+        multigrid_levels = get_multigrid_levels(grid_cfg)
+        if k_fft_hierarchy is None:
+            k_fft_hierarchy = build_elastic_kernel_hierarchy(
+                k_fft, grid_cfg, multigrid_levels
+            )
+        if dense_elastic_matrix is None:
+            n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
+            dense_elastic_matrix = build_dense_elastic_matrix(
+                k_fft_hierarchy[-1], n_coarsest
+            )
 
     @jax.checkpoint
     def chunk_inner_step(carry, _):
@@ -73,6 +93,8 @@ def make_chunk_step(
             maxiter=sim_cfg.max_iter,
             target_load=phys_cfg.target_load,
             use_cavitation=sim_cfg.use_cavitation,
+            k_fft_hierarchy=k_fft_hierarchy,
+            dense_elastic_matrix=dense_elastic_matrix,
         )
 
         # =================================================================
@@ -113,6 +135,8 @@ def make_chunk_step(
                 maxiter=sim_cfg.max_iter,
                 target_load=phys_cfg.target_load,
                 use_cavitation=sim_cfg.use_cavitation,
+                k_fft_hierarchy=k_fft_hierarchy,
+                dense_elastic_matrix=dense_elastic_matrix,
             )
 
         else:

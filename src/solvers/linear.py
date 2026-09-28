@@ -73,22 +73,76 @@ def jacobi_smooth(
     dx: float,
     stokes: float,
     K_00: float,
-    k_fft: jnp.ndarray,  # Bring the true kernel back
     iterations: int = 2,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using EXACT elastic residual."""
+    """Stationary weighted Jacobi smoother using ONLY diagonal elasticity (K_00)."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
     omega = OMEGA_JACOBI
 
     def body_fun(i, e_val):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
-        elastic_def = compute_deformation(e_val, k_fft)
-
-        # The exact operator is mandatory to prevent low-frequency divergence
-        A_e = elastic_def - dt * stokes * fluid_div
+        # Approximate dense elasticity using only the cell's self-influence
+        A_e = K_00 * e_val - dt * stokes * fluid_div
         return e_val + omega * (r - A_e) / D
 
     return jax.lax.fori_loop(0, iterations, body_fun, e)
+
+
+def get_multigrid_levels(grid_cfg: GridConfig) -> int:
+    """Number of multigrid levels so the coarsest grid resolves the contact zone."""
+    ideal_coarse_N = PTS_NEAR_CONTACT * (grid_cfg.L / 2.0)
+    target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
+    return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
+
+
+def build_elastic_kernel_hierarchy(
+    k_fft: jnp.ndarray, grid_cfg: GridConfig, levels: int
+) -> tuple:
+    """FFT elastic kernels per multigrid level; level 0 reuses the fine kernel."""
+    return (k_fft,) + tuple(
+        precompute_elastic_kernels(grid_cfg.N // (2**i), grid_cfg.dx * (2**i))
+        for i in range(1, levels)
+    )
+
+
+def build_dense_elastic_matrix(
+    k_fft_coarsest: jnp.ndarray, n_coarsest: int
+) -> jnp.ndarray:
+    """Exact dense elastic operator on the coarsest grid (vmap-over-identity)."""
+
+    def apply_elastic_flat(p_flat):
+        p_2d = p_flat.reshape((n_coarsest, n_coarsest))
+        return compute_deformation(p_2d, k_fft_coarsest).flatten()
+
+    n_sq = n_coarsest * n_coarsest
+    return jax.vmap(apply_elastic_flat)(jnp.eye(n_sq)).T
+
+
+def build_dense_fluid_matrix(
+    h3: jnp.ndarray, dx: float, dt: float, stokes: float
+) -> jnp.ndarray:
+    """Dense operator -dt*stokes*div(h^3 grad p) via direct stencil scatter.
+
+    5-point stencil with Dirichlet p=0 boundaries (boundary face coefficients
+    fold onto the diagonal); equivalent to the vmap-over-identity assembly.
+    """
+    n = h3.shape[0]
+    h3_pad = jnp.pad(h3, 1, mode="edge")
+    h3_E = (h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1]) / 2.0
+    h3_W = (h3_pad[1:-1, 1:-1] + h3_pad[1:-1, :-2]) / 2.0
+    h3_N = (h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1]) / 2.0
+    h3_S = (h3_pad[1:-1, 1:-1] + h3_pad[:-2, 1:-1]) / 2.0
+    c = dt * stokes / dx**2
+
+    e = jnp.arange(n * n)
+    i, j = e // n, e % n
+    A = jnp.zeros((n * n, n * n), dtype=h3.dtype)
+    A = A.at[e, e].add(c * (h3_E + h3_W + h3_N + h3_S).ravel())
+    A = A.at[e, jnp.minimum(e + 1, n * n - 1)].add(-c * h3_E.ravel() * (j < n - 1))
+    A = A.at[e, jnp.maximum(e - 1, 0)].add(-c * h3_W.ravel() * (j > 0))
+    A = A.at[e, jnp.minimum(e + n, n * n - 1)].add(-c * h3_N.ravel() * (i < n - 1))
+    A = A.at[e, jnp.maximum(e - n, 0)].add(-c * h3_S.ravel() * (i > 0))
+    return A
 
 
 @jax.named_scope("v_cycle")
@@ -96,7 +150,7 @@ def v_cycle(
     r: jnp.ndarray,
     h3_hierarchy: tuple,
     k_fft_hierarchy: tuple,
-    dense_elastic_matrix: jnp.ndarray,
+    A_cho_mat: jnp.ndarray,  # Expect only the factorized array
     dt: float,
     dx_fine: float,
     stokes: float,
@@ -111,29 +165,16 @@ def v_cycle(
 
     if level == max_levels - 1:
         N_c = r.shape[0]
-        N_sq = N_c * N_c
-
-        # Re-assemble only the cheap fluid matrix using the updated h3_l
-        def apply_fluid_flat(p_flat):
-            p_2d = p_flat.reshape((N_c, N_c))
-            div = apply_fluid_operator(p_2d, h3_l, dx_l)
-            return (-dt * stokes * div).flatten()
-
-        # vmap over identity constructs the transposed Jacobian. .T recovers it.
-        dense_fluid_matrix = jax.vmap(apply_fluid_flat)(jnp.eye(N_sq)).T
-
-        A_dense = dense_elastic_matrix + dense_fluid_matrix
-
-        # Dense direct solve for the exact coarse correction
-        e_flat = jax.scipy.linalg.solve(A_dense, r.flatten())
+        # Reconstruct the tuple using a static Python boolean
+        e_flat = jax.scipy.linalg.cho_solve((A_cho_mat, False), r.flatten())
         return e_flat.reshape((N_c, N_c))
 
     # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
     )
 
-    # Exact residual computation
+    # EXACT residual computation
     fluid_div = apply_fluid_operator(e, h3_l, dx_l)
     elastic_def = compute_deformation(e, k_fft_l)
     A_e = elastic_def - dt * stokes * fluid_div
@@ -145,7 +186,7 @@ def v_cycle(
         res_coarse,
         h3_hierarchy,
         k_fft_hierarchy,
-        dense_elastic_matrix,
+        A_cho_mat,
         dt,
         dx_fine,
         stokes,
@@ -156,7 +197,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, k_fft_l, iterations=2)
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
 
     return e
 
@@ -179,6 +220,8 @@ def solve_pressure(
     tol: float = 1e-6,
     maxiter: int = 500,
     use_cavitation: bool = False,
+    k_fft_hierarchy: tuple | None = None,
+    dense_elastic_matrix: jnp.ndarray | None = None,
 ):
 
     if cfg.scheme == IntegrationScheme.LOAD_CONTROL and use_cavitation:
@@ -187,41 +230,39 @@ def solve_pressure(
             "with the algebraic pressure splitting used in LOAD_CONTROL."
         )
 
-    N = p_guess.shape[0]
+    max_levels = get_multigrid_levels(grid_cfg)
+    N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
+
+    # Step-invariant preconditioner data: reuse when provided (hoisted out of
+    # the time loop by make_chunk_step); otherwise build here.
+    if k_fft_hierarchy is None:
+        k_fft_hierarchy = build_elastic_kernel_hierarchy(k_fft, grid_cfg, max_levels)
+    if dense_elastic_matrix is None:
+        dense_elastic_matrix = build_dense_elastic_matrix(
+            k_fft_hierarchy[-1], N_coarsest
+        )
+
+    # Per-step data: the conductivity hierarchy must reflect the updated guess
+    h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
+    h3_coarsest = h3_hierarchy[-1]
+    dx_coarsest = dx * (2 ** (max_levels - 1))
+
+    dense_fluid_matrix = build_dense_fluid_matrix(h3_coarsest, dx_coarsest, dt, stokes)
+    A_dense = dense_elastic_matrix + dense_fluid_matrix
+
+    # Pre-factorize the matrix and discard the dynamic boolean
+    A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
-
-    pts_near_contact = PTS_NEAR_CONTACT
-    ideal_coarse_N = pts_near_contact * (grid_cfg.L / 2.0)
-    target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
-    max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)) + 1)
-    # The preconditioner must reflect the updated conductivity guess
-    h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
-
-    k_fft_hierarchy = tuple(
-        precompute_elastic_kernels(grid_cfg.N // (2**i), dx * (2**i))
-        for i in range(max_levels)
-    )
-
-    # Build the dense elastic matrix for the coarsest grid exactly once
-    N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
-    N_sq = N_coarsest * N_coarsest
-    k_fft_coarsest = k_fft_hierarchy[-1]
-
-    def apply_elastic_flat(p_flat):
-        p_2d = p_flat.reshape((N_coarsest, N_coarsest))
-        return compute_deformation(p_2d, k_fft_coarsest).flatten()
-
-    dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
 
     def M_op(x):
         return v_cycle(
             x,
             h3_hierarchy,
             k_fft_hierarchy,
-            dense_elastic_matrix,
+            A_cho_mat,  # Pass only the array
             dt,
             dx,
             stokes,

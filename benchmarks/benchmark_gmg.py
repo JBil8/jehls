@@ -1,5 +1,4 @@
 import csv
-import math
 import os
 import sys
 import time
@@ -12,11 +11,17 @@ import jax.numpy as jnp
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
+from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
-from src.solvers.linear import v_cycle
+from src.solvers.linear import (
+    build_dense_elastic_matrix,
+    build_dense_fluid_matrix,
+    build_elastic_kernel_hierarchy,
+    get_multigrid_levels,
+    v_cycle,
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -37,43 +42,40 @@ def solve_pressure_benchmark(
     tol: float = 1e-6,
     maxiter: int = 1000,
 ):
-    N = p_guess.shape[0]
-
     def A_op(p):
         return apply_linear_operator(p, h_old, k_fft, dt, dx, stokes)
 
     if use_gmg:
-        target_coarse_N = 32
-        max_levels = max(1, int(math.log2(N)) - int(math.log2(target_coarse_N)) + 1)
-        h3_hierarchy = build_conductivity_hierarchy(h_old, levels=max_levels)
+        multigrid_levels = get_multigrid_levels(grid_cfg)
+        h3_hierarchy = build_conductivity_hierarchy(h_old, levels=multigrid_levels)
 
-        k_fft_hierarchy = tuple(
-            precompute_elastic_kernels(grid_cfg.N // (2**i), dx * (2**i))
-            for i in range(max_levels)
+        k_fft_hierarchy = build_elastic_kernel_hierarchy(
+            k_fft, grid_cfg, multigrid_levels
         )
 
-        # Build the dense elastic matrix for the coarsest grid exactly once
-        N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
-        N_sq = N_coarsest * N_coarsest
-        k_fft_coarsest = k_fft_hierarchy[-1]
+        n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
+        dense_elastic_matrix = build_dense_elastic_matrix(
+            k_fft_hierarchy[-1], n_coarsest
+        )
+        dx_coarsest = dx * (2 ** (multigrid_levels - 1))
+        dense_fluid_matrix = build_dense_fluid_matrix(
+            h3_hierarchy[-1], dx_coarsest, dt, stokes
+        )
 
-        def apply_elastic_flat(p_flat):
-            p_2d = p_flat.reshape((N_coarsest, N_coarsest))
-            return compute_deformation(p_2d, k_fft_coarsest).flatten()
-
-        dense_elastic_matrix = jax.vmap(apply_elastic_flat)(jnp.eye(N_sq)).T
+        A_dense = dense_elastic_matrix + dense_fluid_matrix
+        A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
         def M_op(x):
             return v_cycle(
                 x,
                 h3_hierarchy,
                 k_fft_hierarchy,
-                dense_elastic_matrix,
+                A_cho_mat,
                 dt,
                 dx,
                 stokes,
                 level=0,
-                max_levels=max_levels,
+                max_levels=multigrid_levels,
             )
 
     else:
@@ -86,7 +88,7 @@ def solve_pressure_benchmark(
 
 
 def run_benchmark(num_runs=10):
-    grid_sizes = [1024]  # , 512, 1024, 2048, 4096, 8192, 16384]
+    grid_sizes = [512, 1024, 2048]
 
     dt = 0.005
     stokes = 100.0
