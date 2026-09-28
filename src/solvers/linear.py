@@ -89,9 +89,16 @@ def jacobi_smooth(
 
 
 def get_multigrid_levels(grid_cfg: GridConfig) -> int:
-    """Number of multigrid levels so the coarsest grid resolves the contact zone."""
+    """Dynamically sets coarse grid to 64 for large grids and 32 for small grids."""
     ideal_coarse_N = PTS_NEAR_CONTACT * (grid_cfg.L / 2.0)
     target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
+
+    # Hardware bottleneck overrides
+    if grid_cfg.N >= 4096:
+        target_coarse_N = min(target_coarse_N, 64)
+    else:
+        target_coarse_N = min(target_coarse_N, 32)
+
     return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
 
 
