@@ -41,7 +41,7 @@ def apply_fractal_roughness(
         return base_shape
 
     N = X.shape[0]
-    dx = X[0, 1] - X[0, 0]
+    dx = X[1, 0] - X[0, 0]
 
     # Define 2D wavevectors
     q_1d = 2.0 * jnp.pi * jnp.fft.fftfreq(N, d=dx)

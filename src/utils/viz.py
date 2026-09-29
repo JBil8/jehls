@@ -2,6 +2,7 @@ import os
 import sys
 
 import h5py
+import jax
 import matplotlib.colors as mpcolors
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,8 +13,34 @@ sys.path.insert(
 )
 
 from config import PatternConfig, ShapeConfig
-from src.physics.shapes import compute_dynamic_shape, generate_base_shape
+from src.physics.shapes import (
+    apply_fractal_roughness,
+    compute_dynamic_shape,
+    generate_base_shape,
+)
 from src.utils.cli import build_config, get_parser, setup_run_env
+
+
+def build_grid_scalar_indices(args, n_scalars: int, n_grids: int) -> list[int]:
+    """
+    Resolves the scalar index of each saved grid snapshot from the recording schedule.
+
+    Grids are saved at chunk boundaries only (every grid_save_interval chunks plus the
+    final chunk), and each executed chunk appends exactly chunk_size scalar entries, so
+    an early break is detected from n_scalars. Falls back to the uniform assumption when
+    the schedule does not reproduce n_grids (e.g. viz launched with different args).
+    """
+    chunk_size = args.chunk_size
+    n_chunks_run = n_scalars // chunk_size
+    num_chunks_total = args.NT_total // chunk_size
+    save_chunks = [
+        c
+        for c in range(n_chunks_run)
+        if c % args.grid_save_interval == 0 or c == num_chunks_total - 1
+    ]
+    if len(save_chunks) == n_grids:
+        return [(c + 1) * chunk_size - 1 for c in save_chunks]
+    return [int(k * (n_scalars - 1) / max(1, n_grids - 1)) for k in range(n_grids)]
 
 
 def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> None:
@@ -41,9 +68,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
     X, Y = np.meshgrid(x, x, indexing="ij")
     base_shape = generate_base_shape(X, Y, shape_cfg)
+    base_shape = apply_fractal_roughness(
+        base_shape, X, Y, shape_cfg, jax.random.PRNGKey(args.seed)
+    )
 
     n_scalars = len(t)
     n_grids = len(p_snapshots)
+    grid_scalar_indices = build_grid_scalar_indices(args, n_scalars, n_grids)
 
     # 1. Macroscopic Histories
     fig, axs = plt.subplots(4, 2, figsize=(10, 12), sharex=True)
@@ -96,7 +127,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
         # Map grid index back to scalar index to get the correct timestamp
-        idx_scalar = int(idx_grid * (n_scalars - 1) / max(1, n_grids - 1))
+        idx_scalar = grid_scalar_indices[idx_grid]
 
         current_x_shift = x_shift[idx_scalar]
 
@@ -160,7 +191,8 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         title_str = "Steady State"
 
     # Map the scalar condition index to the nearest saved grid index
-    idx_grid = min(int((idx_scalar / n_scalars) * n_grids), n_grids - 1)
+    idx_grid = int(np.argmin(np.abs(np.asarray(grid_scalar_indices) - idx_scalar)))
+    idx_scalar = grid_scalar_indices[idx_grid]
     print(f"Selected t={t[idx_scalar]:.3f} (grid {idx_grid}) for 2D visualization.")
     fig3, axs3 = plt.subplots(1, 3, figsize=(18, 5))
     extent = [-L / 2, L / 2, -L / 2, L / 2]
