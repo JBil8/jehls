@@ -25,17 +25,19 @@ sweep_dir=$(pwd)
 
 # Peak VRAM of one isolated run: launches the command with a background
 # nvidia-smi logger (100 ms polls) and prints the observed peak MiB, or
-# "CRASH (Likely OOM)" if the command failed.
+# "CRASH (Likely OOM)" followed by the command's last output lines if the
+# command failed.
 measure_one() {
     nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
         -lms 100 > "$sweep_dir/.peak_log" &
     local SMI_PID=$!
-    "$@" > /dev/null 2>&1
+    "$@" > "$sweep_dir/.last_run.log" 2>&1
     local STATUS=$?
     kill $SMI_PID 2>/dev/null
     wait $SMI_PID 2>/dev/null || true
     if [ $STATUS -ne 0 ]; then
         echo "CRASH (Likely OOM)"
+        tail -n 15 "$sweep_dir/.last_run.log" | sed 's/^/    /'
     else
         awk 'NF && $1+0>m {m=$1+0} END {print m+0}' "$sweep_dir/.peak_log"
     fi
@@ -160,6 +162,26 @@ for N in "${OPT_N[@]}"; do
         --NT_total 100 \
         --chunk_size 50 \
         --part grad)"
+done
+
+# Program-level XLA temp at the top end: the poll-free, deterministic buffer
+# assignment that settles whether the N=16384 OOM is a hard VRAM wall or
+# workspace/allocator overhead (fwd only — the AD program's compile time is
+# prohibitive at the top end).
+for N in 8192 16384; do
+    LOG="$sweep_dir/mem_ad_impact_${N}_fwd.log"
+    printf "mem_ad_impact_fwd | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
+        --scenario impact \
+        --scheme inertial \
+        --stokes 1000.0 \
+        --shape_type axisymmetric \
+        --dt 0.001 \
+        --L 4.0 \
+        --N $N \
+        --NT_ini 2 \
+        --NT_total 100 \
+        --chunk_size 50 \
+        --part fwd)"
 done
 
 # Real optimization workload shape: load_control doubles the CG solves per

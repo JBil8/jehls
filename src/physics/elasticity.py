@@ -1,3 +1,5 @@
+from functools import partial
+
 import jax.numpy as jnp
 from jax import jit, named_scope
 
@@ -11,6 +13,7 @@ def boussinesq_cell_k0(dx: float) -> float:
     return (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
 
+@partial(jit, static_argnums=(0,))
 def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
     """
     Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.

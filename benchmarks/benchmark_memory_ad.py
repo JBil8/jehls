@@ -67,6 +67,16 @@ def compile_and_run(part, loss_fn, opt_vars, num_steps):
     # Compile without executing; the peak VRAM of the whole program is set here
     exe = call.lower(opt_vars).compile()
 
+    # Buffer assignment is compile-time deterministic: report it before any
+    # execution so a top-end OOM still prints the program-level temp
+    mem = exe.memory_analysis()
+    print(
+        f"{part:>4} | {fmt_mib(mem.temp_size_in_bytes)}    |"
+        f" {fmt_mib(mem.argument_size_in_bytes)}      |"
+        f" {fmt_mib(mem.output_size_in_bytes)}     | (post-compile)",
+        flush=True,
+    )
+
     last_loss = None
     for _ in range(num_steps):
         result = call(opt_vars)
@@ -79,8 +89,6 @@ def compile_and_run(part, loss_fn, opt_vars, num_steps):
             loss, _history = result
             last_loss = float(loss)
             finite = bool(jnp.isfinite(last_loss))
-
-    mem = exe.memory_analysis()
 
     return {
         "temp": mem.temp_size_in_bytes,
