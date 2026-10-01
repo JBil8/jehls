@@ -22,6 +22,7 @@ export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
 sweep_dir=$(pwd)
+SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 
 # Peak VRAM of one isolated run: launches the command with a background
 # nvidia-smi logger (100 ms polls) and prints the observed peak MiB, or
@@ -44,8 +45,8 @@ measure_one() {
 }
 
 # Same as measure_one, but keeps the command's stdout as a benchmark log and
-# appends it (indented) after the peak line. Used for cases whose scripts
-# print program-level XLA memory statistics.
+# appends only its summary rows (indented) after the peak line. Used for cases
+# whose scripts print program-level XLA memory statistics.
 measure_one_logged() {
     local LOG_FILE=$1
     shift
@@ -58,10 +59,13 @@ measure_one_logged() {
     wait $SMI_PID 2>/dev/null || true
     if [ $STATUS -ne 0 ]; then
         echo "CRASH (Likely OOM)"
+        tail -n 15 "$LOG_FILE" | sed 's/^/    /'
         return
     fi
     awk 'NF && $1+0>m {m=$1+0} END {print m+0}' "$sweep_dir/.peak_log"
-    sed 's/^/    /' "$LOG_FILE"
+    # Keep the sweep output terse: header + data rows only. The full log
+    # (driver warnings included) stays in $LOG_FILE for inspection.
+    grep -E '^(part \|| +(fwd|grad) \|)' "$LOG_FILE" | sed 's/^/    /'
 }
 
 # Cases share the same few-steps / chunk_size flags so the peak VRAM columns
@@ -91,6 +95,7 @@ for N in "${FRONT_N[@]}"; do
         --N $N \
         --NT_ini 2 \
         --NT_total 100 \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50)"
 done
 
@@ -108,6 +113,7 @@ for N in "${FRONT_N[@]}"; do
         --beta_sliding 1.0 \
         --target_load 2.09 \
         --use_pc True \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50)"
 done
 
@@ -122,6 +128,7 @@ for N in "${OPT_N[@]}"; do
         --N $N \
         --NT_ini 2 \
         --NT_total 100 \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50)"
 done
 
@@ -144,6 +151,7 @@ for N in "${OPT_N[@]}"; do
         --N $N \
         --NT_ini 2 \
         --NT_total 100 \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part fwd)"
 done
@@ -160,6 +168,7 @@ for N in "${OPT_N[@]}"; do
         --N $N \
         --NT_ini 2 \
         --NT_total 100 \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part grad)"
 done
@@ -180,6 +189,7 @@ for N in 8192 16384; do
         --N $N \
         --NT_ini 2 \
         --NT_total 100 \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part fwd)"
 done
@@ -202,6 +212,7 @@ for N in "${OPT_N[@]}"; do
         --beta_sliding 1.0 \
         --target_load 2.09 \
         --use_pc True \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part fwd)"
 done
@@ -221,6 +232,7 @@ for N in "${OPT_N[@]}"; do
         --beta_sliding 1.0 \
         --target_load 2.09 \
         --use_pc True \
+        --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part grad)"
 done
