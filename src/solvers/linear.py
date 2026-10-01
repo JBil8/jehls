@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.constants import OMEGA_JACOBI, PTS_NEAR_CONTACT
+from src.constants import OMEGAS_SRJ_M2, PTS_NEAR_CONTACT
 from src.physics.elasticity import (
     boussinesq_cell_k0,
     compute_deformation,
@@ -73,19 +73,21 @@ def jacobi_smooth(
     dx: float,
     stokes: float,
     K_00: float,
-    iterations: int = 2,
+    omegas: jnp.ndarray,
 ) -> jnp.ndarray:
     """Stationary weighted Jacobi smoother using ONLY diagonal elasticity (K_00)."""
     D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
-    omega = OMEGA_JACOBI
 
-    def body_fun(i, e_val):
+    def body_fun(e_val, omega):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
         # Approximate dense elasticity using only the cell's self-influence
         A_e = K_00 * e_val - dt * stokes * fluid_div
-        return e_val + omega * (r - A_e) / D
+        e_next = e_val + omega * (r - A_e) / D
+        return e_next, None
 
-    return jax.lax.fori_loop(0, iterations, body_fun, e)
+    e_final, _ = jax.lax.scan(body_fun, e, omegas)
+
+    return e_final
 
 
 def get_multigrid_levels(grid_cfg: GridConfig) -> int:
@@ -176,7 +178,7 @@ def v_cycle(
 
     # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M2
     )
 
     # INEXACT but fast residual computation (diagonal elasticity only)
@@ -201,7 +203,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, iterations=2)
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M2)
 
     return e
 
