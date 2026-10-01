@@ -18,7 +18,6 @@ from src.physics.shapes import (
 )
 from src.solvers.linear import (
     build_dense_elastic_matrix,
-    build_elastic_kernel_hierarchy,
     get_multigrid_levels,
     solve_pressure,
 )
@@ -124,7 +123,6 @@ def run_initialization_phase(
     shape_cfg: ShapeConfig,
     pattern_cfg: PatternConfig,
     sim_cfg: SimulationConfig,
-    k_fft_hierarchy=None,
     dense_elastic_matrix=None,
 ) -> SimulationState:
     """
@@ -141,17 +139,13 @@ def run_initialization_phase(
     print(f"Executing {sim_cfg.scenario} initialization phase...")
     is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
 
-    if k_fft_hierarchy is None or dense_elastic_matrix is None:
+    if dense_elastic_matrix is None:
         multigrid_levels = get_multigrid_levels(grid_cfg)
-        if k_fft_hierarchy is None:
-            k_fft_hierarchy = build_elastic_kernel_hierarchy(
-                k_fft, grid_cfg, multigrid_levels
-            )
-        if dense_elastic_matrix is None:
-            n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
-            dense_elastic_matrix = build_dense_elastic_matrix(
-                k_fft_hierarchy[-1], n_coarsest
-            )
+        n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
+        k_fft_coarsest = precompute_elastic_kernels(
+            n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
+        )
+        dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
 
     for i in range(sim_cfg.NT_ini):
         current_rigid_shape = compute_dynamic_shape(
@@ -179,7 +173,6 @@ def run_initialization_phase(
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,
             use_cavitation=sim_cfg.use_cavitation,
-            k_fft_hierarchy=k_fft_hierarchy,
             dense_elastic_matrix=dense_elastic_matrix,
         )
 

@@ -19,13 +19,10 @@ from config import (
     SimulationConfig,
 )
 from src.constants import NUM_PROFILE_SNAPSHOTS
+from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import run_initialization_phase, setup_domain
-from src.solvers.linear import (
-    build_dense_elastic_matrix,
-    build_elastic_kernel_hierarchy,
-    get_multigrid_levels,
-)
+from src.solvers.linear import build_dense_elastic_matrix, get_multigrid_levels
 from src.utils.cli import build_config, get_parser, setup_run_env
 from src.utils.io import StateRecorder, redirect_output
 
@@ -55,13 +52,15 @@ def main():
     _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
         grid_cfg, shape_cfg, jax.random.PRNGKey(sim_cfg.seed)
     )
+    del _base_shape  # dead once static_shape exists; frees an (N, N) f64 buffer
 
     # Step-invariant preconditioner data, built once for the whole run
     multigrid_levels = get_multigrid_levels(grid_cfg)
-    k_fft_hierarchy = build_elastic_kernel_hierarchy(k_fft, grid_cfg, multigrid_levels)
-    dense_elastic_matrix = build_dense_elastic_matrix(
-        k_fft_hierarchy[-1], grid_cfg.N // (2 ** (multigrid_levels - 1))
+    n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
+    k_fft_coarsest = precompute_elastic_kernels(
+        n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
     )
+    dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
 
     # Initialize the direct-to-disk recorder
     recorder = StateRecorder(
@@ -84,30 +83,17 @@ def main():
         shape_cfg,
         pattern_cfg,
         sim_cfg,
-        k_fft_hierarchy=k_fft_hierarchy,
         dense_elastic_matrix=dense_elastic_matrix,
     )
 
     # ----------------- MAIN SIMULATION LOOP -----------------
     platform = jax.devices()[0].platform
     print(f"Compiling {platform} chunk loop...")
-    chunk_step_fn = jax.jit(
-        make_chunk_step(
-            X,
-            Y,
-            static_shape,
-            pattern_cfg,
-            k_fft,
-            phys_cfg,
-            grid_cfg,
-            sim_cfg,
-            k_fft_hierarchy=k_fft_hierarchy,
-            dense_elastic_matrix=dense_elastic_matrix,
-        )
-    )
+    chunk_step_fn = jax.jit(make_chunk_step(pattern_cfg, phys_cfg, grid_cfg, sim_cfg))
+    step_tail = (X, Y, static_shape, k_fft, dense_elastic_matrix)
 
     # Compile without executing (chunk 0 is recomputed in the loop below)
-    chunk_step_fn.lower(state).compile()
+    chunk_step_fn.lower(state, *step_tail).compile()
 
     t0 = time.perf_counter()
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
@@ -131,7 +117,7 @@ def main():
 
         # Annotate step boundaries in the TensorBoard timeline
         with jax.profiler.StepTraceAnnotation("chunk", step_num=chunk_idx):
-            state, history = chunk_step_fn(state)
+            state, history = chunk_step_fn(state, *step_tail)
 
             if is_profiling_chunk:
                 # Force CPU-GPU sync to frame the step duration in the profiler

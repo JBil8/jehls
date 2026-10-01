@@ -18,7 +18,6 @@ from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import (
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
-    build_elastic_kernel_hierarchy,
     get_multigrid_levels,
     v_cycle,
 )
@@ -49,14 +48,11 @@ def solve_pressure_benchmark(
         multigrid_levels = get_multigrid_levels(grid_cfg)
         h3_hierarchy = build_conductivity_hierarchy(h_old, levels=multigrid_levels)
 
-        k_fft_hierarchy = build_elastic_kernel_hierarchy(
-            k_fft, grid_cfg, multigrid_levels
-        )
-
         n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
-        dense_elastic_matrix = build_dense_elastic_matrix(
-            k_fft_hierarchy[-1], n_coarsest
+        k_fft_coarsest = precompute_elastic_kernels(
+            n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
         )
+        dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
         dx_coarsest = dx * (2 ** (multigrid_levels - 1))
         dense_fluid_matrix = build_dense_fluid_matrix(
             h3_hierarchy[-1], dx_coarsest, dt, stokes
@@ -69,7 +65,6 @@ def solve_pressure_benchmark(
             return v_cycle(
                 x,
                 h3_hierarchy,
-                k_fft_hierarchy,
                 A_cho_mat,
                 dt,
                 dx,

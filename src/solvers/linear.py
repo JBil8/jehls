@@ -156,7 +156,6 @@ def build_dense_fluid_matrix(
 def v_cycle(
     r: jnp.ndarray,
     h3_hierarchy: tuple,
-    k_fft_hierarchy: tuple,
     A_cho_mat: jnp.ndarray,  # Expect only the factorized array
     dt: float,
     dx_fine: float,
@@ -167,7 +166,6 @@ def v_cycle(
 
     dx_l = dx_fine * (2**level)
     h3_l = h3_hierarchy[level]
-    k_fft_l = k_fft_hierarchy[level]
     K_00_l = boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
@@ -192,7 +190,6 @@ def v_cycle(
     e_coarse = v_cycle(
         res_coarse,
         h3_hierarchy,
-        k_fft_hierarchy,
         A_cho_mat,
         dt,
         dx_fine,
@@ -227,7 +224,6 @@ def solve_pressure(
     tol: float = 1e-6,
     maxiter: int = 500,
     use_cavitation: bool = False,
-    k_fft_hierarchy: tuple | None = None,
     dense_elastic_matrix: jnp.ndarray | None = None,
 ):
 
@@ -242,12 +238,11 @@ def solve_pressure(
 
     # Step-invariant preconditioner data: reuse when provided (hoisted out of
     # the time loop by make_chunk_step); otherwise build here.
-    if k_fft_hierarchy is None:
-        k_fft_hierarchy = build_elastic_kernel_hierarchy(k_fft, grid_cfg, max_levels)
     if dense_elastic_matrix is None:
-        dense_elastic_matrix = build_dense_elastic_matrix(
-            k_fft_hierarchy[-1], N_coarsest
+        k_fft_coarsest = precompute_elastic_kernels(
+            N_coarsest, dx * (2 ** (max_levels - 1))
         )
+        dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
 
     # Per-step data: the conductivity hierarchy must reflect the updated guess
     h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
@@ -268,7 +263,6 @@ def solve_pressure(
         return v_cycle(
             x,
             h3_hierarchy,
-            k_fft_hierarchy,
             A_cho_mat,  # Pass only the array
             dt,
             dx,

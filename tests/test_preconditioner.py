@@ -69,13 +69,10 @@ def test_v_cycle_execution():
 
     max_levels = len(hierarchy)
 
-    # Build the corresponding elastic kernel hierarchy
-    k_fft_hierarchy = tuple(
-        precompute_elastic_kernels(N // (2**i), dx * (2**i)) for i in range(3)
-    )
-
     N_coarsest = N // (2 ** (max_levels - 1))
-    k_fft_coarsest = k_fft_hierarchy[-1]
+    k_fft_coarsest = precompute_elastic_kernels(
+        N_coarsest, dx * (2 ** (max_levels - 1))
+    )
 
     h3_coarsest = hierarchy[-1]
     dx_coarsest = dx * (2 ** (max_levels - 1))
@@ -92,7 +89,6 @@ def test_v_cycle_execution():
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
         r,
         hierarchy,
-        k_fft_hierarchy,
         A_cho_mat,
         dt,
         dx,
