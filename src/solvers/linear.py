@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.constants import OMEGAS_SRJ_M2, PTS_NEAR_CONTACT
+from src.constants import OMEGAS_SRJ_M3, PTS_NEAR_CONTACT
 from src.physics.elasticity import (
     boussinesq_cell_k0,
     compute_deformation,
@@ -178,7 +178,7 @@ def v_cycle(
 
     # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M2
+        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
     )
 
     # INEXACT but fast residual computation (diagonal elasticity only)
@@ -203,7 +203,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M2)
+    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
 
     return e
 
