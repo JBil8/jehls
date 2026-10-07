@@ -54,7 +54,7 @@ def generate_context_aware_hash(args) -> str:
         "flat": [],
         "axisymmetric": ["n"],
         "ellipsoid": ["n", "aspect_ratio"],
-        "lobe": ["n", "n_lobs", "A_lobs"],
+        "lobe": ["n", "aspect_ratio", "n_lobs", "A_lobs"],
     }
     for field in SHAPE_DEPS.get(args.shape_type, []):
         hash_dict[field] = getattr(args, field)
