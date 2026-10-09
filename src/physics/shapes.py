@@ -43,34 +43,35 @@ def apply_fractal_roughness(
     N = X.shape[0]
     dx = X[1, 0] - X[0, 0]
 
-    # Define 2D wavevectors
-    q_1d = 2.0 * jnp.pi * jnp.fft.fftfreq(N, d=dx)
-    qx, qy = jnp.meshgrid(q_1d, q_1d, indexing="ij")
+    # Use standard frequencies for axis 0, and real frequencies for axis 1
+    q_1d_0 = 2.0 * jnp.pi * jnp.fft.fftfreq(N, d=dx)
+    q_1d_1 = 2.0 * jnp.pi * jnp.fft.rfftfreq(N, d=dx)
+
+    # Meshgrid matches the (N, N//2 + 1) shape of rfft2
+    qx, qy = jnp.meshgrid(q_1d_0, q_1d_1, indexing="ij")
     q_mag = jnp.sqrt(qx**2 + qy**2)
 
     # Prevent division by zero at the DC component
     q_mag = jnp.where(q_mag == 0, 1e-10, q_mag)
 
     # Define Filters to protect the Reynolds Equation
-    # q_min limits the macroscopic roll-off
     q_min = 2.0 * jnp.pi / (N * dx / 2.0)
-
-    # q_max is your strict low-pass filter.
-    # 8.0 * dx ensures at least 8 grid points per wavelength.
     q_max = 2.0 * jnp.pi / (8.0 * dx)
 
     # Construct the Power Spectral Density (PSD)
-    # H = 0.8 is the Hurst exponent for typical machined/natural surfaces
     psd = jnp.where(
         (q_mag >= q_min) & (q_mag <= q_max), q_mag ** (-2.0 * (1.0 + HURST)), 0.0
     )
 
-    # Generate white noise and color it with the PSD
+    # Generate white noise and take the Real FFT
     white_noise = jax.random.normal(key, shape=(N, N))
-    noise_fft = jnp.fft.fft2(white_noise)
+    noise_fft = jnp.fft.rfft2(white_noise)
 
+    # Color the noise (psd matches the truncated shape)
     surface_fft = noise_fft * jnp.sqrt(psd)
-    roughness = jnp.real(jnp.fft.ifft2(surface_fft))
+
+    # irfft2 automatically returns a strictly real spatial array
+    roughness = jnp.fft.irfft2(surface_fft, s=(N, N))
 
     # Normalize strictly to the target RMS amplitude
     rms_current = jnp.sqrt(jnp.mean(roughness**2))
