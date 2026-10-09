@@ -22,6 +22,7 @@ logs/
 mlruns/
 mlflow.db
 .profiling/
+benchmarks/*.out
 
 # AI
 AGENTS.md

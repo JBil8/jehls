@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=opt_ehl
-#SBATCH --partition=b200
+#SBATCH --partition=h100
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=12
+#SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --gpus=1
-#SBATCH --time=6:00:00
+#SBATCH --time=4:00:00
 #SBATCH --output=logs/opt_%j.out
 
 # Exit on error
@@ -36,34 +36,19 @@ export PYTHONUNBUFFERED=1
 SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 
 # Execute Optimization
-# NOTE: N and NT_total are kept moderate because the whole NT_total-step sim +
-# backward pass is traced as ONE XLA program (jax.value_and_grad through the
-# unrolled sim), so compile time scales with NT_total and is the binding
-# constraint. VRAM is fine: the double jax.checkpoint plus implicit-diff CG
-# keeps the backward program's XLA temp to ~420 MiB vs ~53 MiB forward-only at
-# N=512 (2-chunk sweep; the smi peak including the ~640 MiB context floor is
-# 918 -> 1416 MiB). See benchmarks/memory_profile.sh for the full three-tier
-# memory report.
 uv run python optimize.py \
---scenario tribology \
-    --scheme load_control \
-    --stokes 1.0 \
+    --scenario impact \
+    --scheme inertial \
+    --stokes 100.0 \
     --shape_type axisymmetric \
     --aspect_ratio 1.0 \
-    --dt 0.01 \
+    --dt 0.001 \
     --L 4.0 \
     --N 512 \
     --n 2.0 \
-    --NT_ini 10 \
-    --NT_total 1500 \
-    --chunk_size 50 \
+    --NT_ini 100 \
+    --NT_total 5000 \
+    --chunk_size 100 \
     --max_iter 1000 \
     --tolerance 1e-7 \
-    --target_load 2.09 \
-    --beta_sliding 1.0 \
-    --pattern_enable True \
-    --pattern_type chevron \
-    --wavelength 0.5 \
-    --angle 1.4 \
-    --pattern_amp 0.1 \
     --base_dir $SCRATCH_DIR/results > opt.out 2> opt.err
