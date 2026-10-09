@@ -10,7 +10,9 @@ import optax
 from optimization.bounds import get_bounded_params
 
 
-def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
+def run_single_seed_optimization(loss_fn, bounds, num_steps, lr, extra_params=None):
+    """Runs the gradient-descent loop and logs to MLflow. num_steps and lr are
+    always resolved by optimization.api, so they carry no defaults here."""
     # has_aux=True extracts the history tuple without differentiating it
     grad_fn = jax.jit(jax.value_and_grad(loss_fn, has_aux=True))
 
@@ -29,6 +31,8 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps=30, lr=0.05):
     mlflow.set_experiment("inverse_design")
     with mlflow.start_run():
         mlflow.log_params({"lr": lr, "num_steps": num_steps})
+        if extra_params:
+            mlflow.log_params(extra_params)
 
         print("\n--- Starting Single-Seed Optimization ---")
         for step in range(num_steps):

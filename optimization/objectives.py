@@ -54,3 +54,15 @@ def get_tribology_friction_objective(maximize=False, warmup_chunks=20):
         return -final_friction if maximize else final_friction
 
     return init_fn, update_fn, finalize_fn
+
+
+OBJECTIVE_REGISTRY = {
+    "impact_restitution": get_impact_restitution_objective,
+    "tribology_friction": get_tribology_friction_objective,
+}
+
+
+def get_objective(name, **params):
+    """Returns the ``(init_fn, update_fn, finalize_fn)`` triple for a
+    registered objective name."""
+    return OBJECTIVE_REGISTRY[name](**params)

@@ -1,7 +1,9 @@
+import sys
 from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
+import pytest
 from numpy import testing as npt
 
 from config import (
@@ -13,6 +15,15 @@ from config import (
     ShapeConfig,
     SimulationConfig,
 )
+from optimization.api import (
+    DEFAULT_LR,
+    DEFAULT_NUM_STEPS,
+    _resolve_design,
+    _resolve_objective,
+    _resolve_optimizer_settings,
+    add_optimization_args,
+    run_inverse_design,
+)
 from optimization.bounds import get_bounded_params
 from optimization.loss import create_loss_function
 from optimization.objectives import (
@@ -21,6 +32,7 @@ from optimization.objectives import (
 )
 from src.physics.initialization import setup_domain
 from src.state import ChunkHistory
+from src.utils.cli import get_parser
 
 BOUNDS = {
     "pattern_amp": (0.0, 0.1),
@@ -152,3 +164,119 @@ def test_inverse_design_gradient_flows():
 
     # The chevron pattern must reach the friction objective
     assert float(grads["pattern_amp"]) != 0.0
+
+
+def _parse_optimization_args(cli_args):
+    parser = get_parser()
+    add_optimization_args(parser)
+    return parser.parse_args(cli_args)
+
+
+def test_scenario_defaults_reproduce_recorded_experiments():
+    # Tribology: chevron design + friction objective with warmup 14 (optimize.py)
+    args = _parse_optimization_args(["--scenario", "tribology"])
+    bounds, injection_fn, design_name = _resolve_design(args)
+    objective_fns, objective_name, objective_params = _resolve_objective(args)
+    num_steps, lr = _resolve_optimizer_settings(args)
+
+    assert design_name == "chevron_texture"
+    assert bounds == {
+        "pattern_amp": (0.0, 0.1),
+        "wavelength": (0.1, 1.0),
+        "angle": (0.0, jnp.pi / 2),
+    }
+    assert callable(injection_fn)
+    assert objective_name == "tribology_friction"
+    assert objective_params == {"warmup_chunks": 14}
+    assert len(objective_fns) == 3
+    assert num_steps == 60
+    assert lr == DEFAULT_LR
+
+    # Impact: ring-defect design + maximized restitution objective (notes)
+    args = _parse_optimization_args(["--scenario", "impact"])
+    bounds, injection_fn, design_name = _resolve_design(args)
+    _objective_fns, objective_name, objective_params = _resolve_objective(args)
+    num_steps, lr = _resolve_optimizer_settings(args)
+
+    assert design_name == "ring_defect"
+    assert bounds == {
+        "pattern_amp": (-0.3, 0.3),
+        "pattern_width": (0.1, 0.5),
+        "ring_radius": (0.0, 1.5),
+    }
+    assert callable(injection_fn)
+    assert objective_name == "impact_restitution"
+    assert objective_params == {"maximize": True}
+    assert num_steps == 50
+
+
+def test_cli_flags_override_scenario_defaults():
+    args = _parse_optimization_args(
+        [
+            "--scenario",
+            "impact",
+            "--design",
+            "chevron_texture",
+            "--objective",
+            "tribology_friction",
+            "--warmup_chunks",
+            "3",
+            "--num_steps",
+            "10",
+            "--lr",
+            "0.05",
+        ]
+    )
+    bounds, injection_fn, design_name = _resolve_design(args)
+    _objective_fns, objective_name, objective_params = _resolve_objective(args)
+    num_steps, lr = _resolve_optimizer_settings(args)
+
+    assert design_name == "chevron_texture"
+    assert callable(injection_fn)
+    assert objective_name == "tribology_friction"
+    assert objective_params == {"warmup_chunks": 3}
+    assert num_steps == 10
+    assert lr == 0.05
+
+
+def test_objective_flags_dropped_for_foreign_objectives():
+    # warmup_chunks only applies to tribology_friction; with the impact
+    # objective it is filtered out instead of raising a TypeError
+    args = _parse_optimization_args(["--scenario", "impact", "--warmup_chunks", "3"])
+    _objective_fns, objective_name, objective_params = _resolve_objective(args)
+    assert objective_name == "impact_restitution"
+    assert objective_params == {"maximize": True}
+
+
+def test_explicit_maximize_false_overrides_scenario_default():
+    args = _parse_optimization_args(["--scenario", "impact", "--maximize", "false"])
+    _objective_fns, _objective_name, objective_params = _resolve_objective(args)
+    assert objective_params == {"maximize": False}
+
+
+def test_unknown_scenario_requires_explicit_design_and_objective():
+    args = _parse_optimization_args(["--scenario", "adhesion"])
+    with pytest.raises(ValueError, match="--design"):
+        _resolve_design(args)
+    with pytest.raises(ValueError, match="--objective"):
+        _resolve_objective(args)
+
+
+def test_optimizer_settings_fall_back_to_constants():
+    # adhesion has no SCENARIO_DEFAULTS entry: falls back to the module constants
+    args = _parse_optimization_args(["--scenario", "adhesion"])
+    num_steps, lr = _resolve_optimizer_settings(args)
+    assert num_steps == DEFAULT_NUM_STEPS
+    assert lr == DEFAULT_LR
+
+
+def test_bounds_and_injection_fn_must_be_passed_together(monkeypatch):
+    # A half-explicit call would pair caller bounds with a CLI-resolved
+    # injection_fn (mismatched parameter keys), so it must raise up front
+    monkeypatch.setattr(sys, "argv", ["optimize.py", "--scenario", "impact"])
+
+    with pytest.raises(ValueError, match="bounds and injection_fn"):
+        run_inverse_design(bounds=BOUNDS)
+
+    with pytest.raises(ValueError, match="bounds and injection_fn"):
+        run_inverse_design(injection_fn=_injection_fn)
