@@ -4,6 +4,7 @@ from dataclasses import replace
 import jax
 import jax.numpy as jnp
 import pytest
+from jax.test_util import check_grads
 from numpy import testing as npt
 
 from config import (
@@ -164,6 +165,134 @@ def test_inverse_design_gradient_flows():
 
     # The chevron pattern must reach the friction objective
     assert float(grads["pattern_amp"]) != 0.0
+
+
+def test_inverse_design_gradient_matches_finite_differences():
+    # N=64 is the smallest grid whose differentiated path covers the multigrid
+    # recursion (at N=32 get_multigrid_levels returns 1 and v_cycle
+    # short-circuits to the coarse cho_solve)
+    shape_cfg = ShapeConfig()
+    grid_cfg = GridConfig(N=64, L=3.0)
+    phys_cfg = PhysicsConfig(
+        scheme=IntegrationScheme.LOAD_CONTROL,
+        stokes=100.0,
+        target_load=0.2,
+        beta_sliding=1.0,
+    )
+    sim_cfg = SimulationConfig(
+        dt=1e-2,
+        NT_ini=2,
+        NT_total=2,
+        chunk_size=1,
+        scenario="tribology",
+    )
+
+    _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
+        grid_cfg, shape_cfg, jax.random.PRNGKey(0)
+    )
+
+    loss_fn = create_loss_function(
+        X,
+        Y,
+        static_shape,
+        k_fft,
+        base_phys_cfg=phys_cfg,
+        base_grid_cfg=grid_cfg,
+        base_sim_cfg=sim_cfg,
+        base_pattern_cfg=PatternConfig(),
+        base_shape_cfg=shape_cfg,
+        bounds_dict=BOUNDS,
+        injection_fn=_injection_fn,
+        objective_fns=get_tribology_friction_objective(warmup_chunks=1),
+    )
+
+    raw_vars = {k: jnp.array(0.0) for k in BOUNDS}
+
+    # Guard against a vacuous pass: if every gradient were zero, the FD
+    # comparison below would agree trivially
+    (loss, _history), grads = jax.value_and_grad(loss_fn, has_aux=True)(raw_vars)
+    assert jnp.isfinite(loss)
+    for grad in grads.values():
+        assert jnp.isfinite(grad)
+    assert float(grads["pattern_amp"]) != 0.0
+
+    def scalar_loss(raw_vars):
+        # check_grads differentiates the full output; drop the history tuple
+        return loss_fn(raw_vars)[0]
+
+    # Reverse mode is what the optimizer (value_and_grad) uses. eps=1e-4
+    # balances FD truncation against CG solver noise (tol=1e-6); tolerances
+    # are loosened from the 1e-5 float64 default accordingly
+    check_grads(
+        scalar_loss,
+        (raw_vars,),
+        order=1,
+        modes=("rev",),
+        eps=1e-4,
+        rtol=1e-3,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.slow
+def test_inverse_design_gradient_finite_differences_slow():
+    # Deeper multigrid recursion (3 levels), multi-step chunks and the
+    # forward-mode JVP on top of the quick check; opt-in via -m slow
+    shape_cfg = ShapeConfig()
+    grid_cfg = GridConfig(N=128, L=3.0)
+    phys_cfg = PhysicsConfig(
+        scheme=IntegrationScheme.LOAD_CONTROL,
+        stokes=100.0,
+        target_load=0.2,
+        beta_sliding=1.0,
+    )
+    sim_cfg = SimulationConfig(
+        dt=1e-2,
+        NT_ini=2,
+        NT_total=4,
+        chunk_size=2,
+        scenario="tribology",
+    )
+
+    _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
+        grid_cfg, shape_cfg, jax.random.PRNGKey(0)
+    )
+
+    loss_fn = create_loss_function(
+        X,
+        Y,
+        static_shape,
+        k_fft,
+        base_phys_cfg=phys_cfg,
+        base_grid_cfg=grid_cfg,
+        base_sim_cfg=sim_cfg,
+        base_pattern_cfg=PatternConfig(),
+        base_shape_cfg=shape_cfg,
+        bounds_dict=BOUNDS,
+        injection_fn=_injection_fn,
+        objective_fns=get_tribology_friction_objective(warmup_chunks=1),
+    )
+
+    raw_vars = {k: jnp.array(0.0) for k in BOUNDS}
+
+    (loss, _history), grads = jax.value_and_grad(loss_fn, has_aux=True)(raw_vars)
+    assert jnp.isfinite(loss)
+    for grad in grads.values():
+        assert jnp.isfinite(grad)
+    assert float(grads["pattern_amp"]) != 0.0
+
+    def scalar_loss(raw_vars):
+        return loss_fn(raw_vars)[0]
+
+    check_grads(
+        scalar_loss,
+        (raw_vars,),
+        order=1,
+        modes=("fwd", "rev"),
+        eps=1e-4,
+        rtol=1e-3,
+        atol=1e-5,
+    )
 
 
 def _parse_optimization_args(cli_args):
