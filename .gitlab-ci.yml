@@ -1,0 +1,38 @@
+# CI for jax-ehl-3d: lint + fast test suite on CPU-only runners.
+# GPU-dependent work (slow float64 FFT tests, benchmarks, HPC runs) stays on
+# the cluster; the cuda12 extra is deliberately NOT installed here.
+stages:
+  - check
+
+variables:
+  UV_LINK_MODE: copy
+  UV_PROJECT_ENVIRONMENT: $CI_PROJECT_DIR/.venv
+  JAX_PLATFORM_NAME: cpu
+  JAX_ENABLE_X64: "True"
+
+default:
+  image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .venv
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+lint:
+  stage: check
+  script:
+    - uv sync --frozen --group dev
+    - uv run ruff check .
+    - uv run ruff format --check .
+
+test:
+  stage: check
+  script:
+    - uv sync --frozen --group dev
+    - uv run pytest

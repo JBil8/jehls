@@ -12,17 +12,18 @@ A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for h
 
 ## Prerequisites
 * Python `3.12.*`
-* JAX `>=0.4.38` (CUDA 12)
-* HPC Cluster with NVIDIA GPUs (H100 recommended; avoid L40s due to severe FP64 hardware throttling).
+* JAX `>=0.4.38`
+* HPC Cluster with NVIDIA GPUs (H100 recommended; avoid L40s due to severe FP64 hardware throttling) for production runs.
 
 ## Installation
 
 Dependency management is handled entirely by `uv`. Do not load system CUDA modules to avoid `LD_LIBRARY_PATH` collisions.
 
+`uv sync` installs a CPU-only environment (enough to run the test suite). For GPU-accelerated runs, add the `cuda12` extra:
 
 ```bash
 git clone
-uv sync
+uv sync --extra cuda12
 ```
 
 ## Execution 
