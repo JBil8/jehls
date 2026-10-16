@@ -29,8 +29,8 @@ def main():
     parser = get_parser()
     base_args = parser.parse_args()
 
-    reference_N = 2048
-    coarse_Ns = [64, 128, 256, 512, 1024]
+    reference_N = 4096
+    coarse_Ns = [64, 128, 256, 512, 1024, 2048]
     L = base_args.L if hasattr(base_args, "L") else 4.0
 
     #  Resolve and Load the Reference Data

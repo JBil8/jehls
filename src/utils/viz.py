@@ -122,7 +122,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
     # 2. Centerline Profiles
     fig2, axs2 = plt.subplots(3, 1, figsize=(8, 15), sharex=True)
-    grid_indices = np.linspace(0, n_grids - 1, 10, dtype=int)
+    grid_indices = np.linspace(0, n_grids - 1, 20, dtype=int)
     colors = plt.cm.viridis(np.linspace(0, 1, len(grid_indices)))
 
     for idx_grid, c in zip(grid_indices, colors, strict=True):
@@ -157,7 +157,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     if mode != "adhesion" and mode != "leidenfrost":
         axs2[0].set_xlim([-L / 2, L / 2])
         axs2[1].set_xlim([-L / 2, L / 2])
-        axs2[0].set_ylim([0, 0.5])
+        axs2[0].set_ylim([0, 0.1])
     else:
         axs2[0].set_ylim([0, 1.0])
 
@@ -200,60 +200,67 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     p_snap = p_snapshots[idx_grid]
     h_snap = h_snapshots[idx_grid]
 
+    p_plot = p_snap.T
+    h_plot = h_snap.T
+
     # Compute numerical gradients
     dx = x[1] - x[0]
-    dp_dx, dp_dy = np.gradient(p_snap, dx, dx)
+    dp_dx, dp_dy = np.gradient(p_plot, dx, dx)
 
     # Compute flux vectors (sliding is in the x-direction)
     beta_sliding = args.beta_sliding
     stokes = args.stokes
-    qx = -stokes * h_snap**3 * dp_dx + beta_sliding * h_snap
-    qy = -stokes * h_snap**3 * dp_dy
+    qx = -stokes * h_plot**3 * dp_dx + beta_sliding * h_plot
+    qy = -stokes * h_plot**3 * dp_dy
     q_mag = np.sqrt(qx**2 + qy**2)
 
     # Plot Pressure
-    im1 = axs3[0].imshow(p_snap.T, extent=extent, origin="lower", cmap="plasma")
+    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="plasma")
     axs3[0].set_title("Pressure ($p$)")
+    axs3[0].set_xlim([-L / 3, L / 3])
+    axs3[0].set_ylim([-L / 3, L / 3])
     fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04)
 
     # Plot Thickness
     h_min_val = np.nanmin(h_snap)
     h_max_val = np.nanmax(h_snap)
     im2 = axs3[1].imshow(
-        h_snap.T,
+        h_plot,
         extent=extent,
         origin="lower",
         cmap="plasma",
         norm=mpcolors.LogNorm(vmin=max(h_min_val, 1e-6), vmax=h_max_val),
     )
     axs3[1].set_title("Thickness ($h$)")
+    axs3[1].set_xlim([-L / 3, L / 3])
+    axs3[1].set_ylim([-L / 3, L / 3])
     fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04)
 
     # # Plot Flow Intensity
     im3 = axs3[2].imshow(
-        q_mag.T,
+        q_mag,
         extent=extent,
         origin="lower",
-        cmap="inferno",
-        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-6), vmax=np.nanmax(q_mag)),
+        cmap="plasma",
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
     )
 
-    # Generate spatial grid for quiver
-    X, Y = np.meshgrid(x, x, indexing="ij")
+    # # Generate spatial grid for quiver
+    # X, Y = np.meshgrid(x, x, indexing="ij")
 
     # Downsample by a factor of 32 to make arrows legible
-    stride = h_snap.shape[0] // 32
-    axs3[2].quiver(
-        X[::stride, ::stride],
-        Y[::stride, ::stride],
-        qx[::stride, ::stride]
-        / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
-        qy[::stride, ::stride]
-        / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
-        color="cyan",
-        pivot="mid",
-        scale_units="xy",
-    )
+    # stride = h_snap.shape[0] // 32
+    # axs3[2].quiver(
+    #     X[::stride, ::stride],
+    #     Y[::stride, ::stride],
+    #     qx[::stride, ::stride]
+    #     / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
+    #     qy[::stride, ::stride]
+    #     / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
+    #     color="cyan",
+    #     pivot="mid",
+    #     scale_units="xy",
+    # )
     axs3[2].set_title("Flow Intensity ($|q|$)")
     axs3[2].set_xlim([-L / 3, L / 3])
     axs3[2].set_ylim([-L / 3, L / 3])

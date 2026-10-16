@@ -41,9 +41,9 @@ def main():
     plt.figure(figsize=(4.5, 4))
 
     styles = {
-        "impact_fwd": ("Impact (Inertial)", "o", "teal"),
-        "tribo_pc_fwd": ("Tribology (Load Control + PC)", "s", "purple"),
-        "opt_impact": ("Inverse Design (1 step)", "^", "darkorange"),
+        "impact_fwd": ("Forward", "o", "teal"),
+        # "tribo_pc_fwd": ("Tribology (Load Control + PC)", "s", "purple"),
+        "opt_impact": ("Inverse (100 steps)", "^", "darkorange"),
     }
     for case, (label, marker, color) in styles.items():
         if case not in series:
@@ -53,13 +53,18 @@ def main():
             N_list, vram_list, marker=marker, linestyle="-", color=color, label=label
         )
 
-    # Theoretical O(N^2) reference line, bypassing the static overhead at low N
+    # Theoretical O(N^2 log N) reference line, bypassing the static overhead at low N
     if "impact_fwd" in series:
         N_list, vram_list = series["impact_fwd"]
         if len(N_list) > 1:
             N_ref = N_list[3:]  # Start the reference from N=1024
-            vram_ref = vram_list[-1] * (N_ref / N_list[-1]) ** 2
-            plt.plot(N_ref, vram_ref, "k--", label="$\\mathcal{O}(N^2)$")
+            vram_ref = (
+                vram_list[-1]
+                * (N_ref / N_list[-1]) ** 2
+                * np.log(N_ref)
+                / np.log(N_list[-1])
+            )
+            plt.plot(N_ref, vram_ref, "k--", label="$\\mathcal{O}(N^2 \\log N)$")
 
     # Formatting
     plt.xscale("log", base=2)

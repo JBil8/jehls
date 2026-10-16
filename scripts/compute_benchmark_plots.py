@@ -21,7 +21,7 @@ plt.rcParams.update(
 
 
 # Load GMG Benchmark Data
-with open("benchmarks/gmg_scaling_benchmark.csv", "r") as f:
+with open("benchmarks/gmg_scaling_benchmark_sjr3.csv", "r") as f:
     next(f)  # Skip header
     gmg_data = [line.strip().split(",") for line in f]
 
@@ -80,13 +80,13 @@ ax1.set_ylabel("Wall-clock Time (s)", color=color1)
 ax1.tick_params(axis="y", labelcolor=color1)
 
 # Theoretical O(N^2) scaling line anchored to the largest grid
-scale_factor = times[-1] / (N_vals[-1] ** 2)
+scale_factor = times[-1] / (N_vals[-1] ** 2 * np.log(N_vals[-1]))
 ax1.plot(
     N_vals,
-    scale_factor * (N_vals**2),
+    scale_factor * (N_vals**2 * np.log(N_vals)),
     "--",
     color="gray",
-    label=r"$\mathcal{O}(N^2)$",
+    label=r"$\mathcal{O}(N^2 \log N)$",
 )
 
 ax1.set_ylim(0.005, np.max(times) * 1.3)

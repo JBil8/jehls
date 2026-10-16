@@ -121,7 +121,7 @@ def plot_publication_figure(steps, loss, angle, pattern_amp, wavelength):
 if __name__ == "__main__":
     path = (
         "/home/jacopo/Documents/phd_research/FSI_project/jax_ehl_3d/"
-        "data_comparison/opt_cof_chevron_60_steps.out"
+        "data_comparison/opt_cof_chevron_60_steps_final.out"
     )
     steps, loss, angle, pattern_amp, wavelength, time = read_training_data(path)
     plot_publication_figure(steps, loss, angle, pattern_amp, wavelength)

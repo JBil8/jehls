@@ -118,7 +118,7 @@ def plot_publication_figure(steps, loss, pattern_amp, pattern_width, ring_radius
 if __name__ == "__main__":
     path = (
         "/home/jacopo/Documents/phd_research/FSI_project/jax_ehl_3d/"
-        "data_comparison/opt_max_cor_50_steps.out"
+        "data_comparison/opt_cor_impact_50_steps_final.out"
     )
     steps, loss, pattern_amp, pattern_width, ring_radius, time = read_training_data(
         path
