@@ -97,7 +97,7 @@ def make_chunk_step(
                     solver_v=v_guess,
                 )
 
-                d_guess = state.D + v_inter * sim_cfg.dt
+                d_guess = state.D + state.V * sim_cfg.dt
                 h_guess = d_guess + current_rigid_shape + w_guess_val
 
                 # averaging the old and new geometry for the corrector step
@@ -138,7 +138,7 @@ def make_chunk_step(
                 phys_cfg.scheme, state.V, Force, phys_cfg, sim_cfg.dt, solver_v=v_final
             )
 
-            d_new = state.D + v_new * sim_cfg.dt
+            d_new = state.D + state.V * sim_cfg.dt
             h_new = d_new + current_rigid_shape + w_new
             x_shift_new = state.x_shift + 2.0 * phys_cfg.beta_sliding * sim_cfg.dt
 
