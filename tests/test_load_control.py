@@ -36,7 +36,7 @@ def test_augmented_solver_consistency():
     p_guess = jnp.zeros_like(h_old)
 
     # target_load is unused in PRESCRIBED_KINEMATICS mode
-    p_kinematic, V_kinematic, _, _ = solve_pressure(
+    p_kinematic, V_kinematic, _, _, _, _ = solve_pressure(
         p_guess,
         w_old,
         h_old,
@@ -70,7 +70,7 @@ def test_augmented_solver_consistency():
     bad_p_guess = jnp.zeros_like(h_old)
 
     # Inject the calculated target_load dynamically
-    p_load_ctrl, V_load_ctrl, _, _ = solve_pressure(
+    p_load_ctrl, V_load_ctrl, _, _, _, _ = solve_pressure(
         bad_p_guess,
         w_old,
         h_old,

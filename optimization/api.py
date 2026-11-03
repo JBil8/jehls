@@ -203,6 +203,13 @@ def run_inverse_design(
     pattern_cfg = build_config(args, PatternConfig)
     sim_cfg = build_config(args, SimulationConfig)
 
+    if sim_cfg.count_iterations:
+        raise ValueError(
+            "count_iterations is incompatible with inverse design: cg_diagnostic "
+            "is not reverse-mode differentiable (stock cg's implicit-diff VJP "
+            "is what keeps the AD loss working)"
+        )
+
     x, X, Y, base_shape, static_shape, k_fft = setup_domain(
         grid_cfg, shape_cfg, jax.random.PRNGKey(0)
     )

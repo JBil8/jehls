@@ -121,6 +121,7 @@ class PatternConfig:
         "scenario",
         "seed",
         "use_cavitation",
+        "count_iterations",
     )
 )
 @dataclass(frozen=True, eq=False)
@@ -136,3 +137,4 @@ class SimulationConfig:
     scenario: str = "impact"
     seed: int = 42
     use_cavitation: bool = False  # cavitation flag
+    count_iterations: bool = False  # per-solve CG diagnostics (unhashed, fwd-only)

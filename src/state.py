@@ -20,6 +20,9 @@ class ChunkHistory(NamedTuple):
     hc: jax.Array
     hmin: jax.Array
     x_shift: jax.Array
+    n_iter_p0: jax.Array = -1.0  # p0 CG iterations (-1: diagnostics off)
+    n_iter_pV: jax.Array = -1.0  # pV CG iterations (-1: diagnostics off)
+    converged: jax.Array = -1.0  # both solves converged 0/1 (-1: diagnostics off)
 
 
 @struct.dataclass

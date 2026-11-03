@@ -14,6 +14,7 @@ from src.physics.elasticity import (
 )
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
+from src.solvers.krylov_diagnostics import cg_diagnostic
 
 
 @jax.jit
@@ -209,7 +210,10 @@ def v_cycle(
 
 
 @jax.named_scope("solve_pressure")
-@partial(jax.jit, static_argnames=["maxiter", "grid_cfg", "use_cavitation"])
+@partial(
+    jax.jit,
+    static_argnames=["maxiter", "grid_cfg", "use_cavitation", "count_iterations"],
+)
 def solve_pressure(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -228,6 +232,7 @@ def solve_pressure(
     use_cavitation: bool = False,
     dense_elastic_matrix: jnp.ndarray | None = None,
     pV_guess: jnp.ndarray | None = None,
+    count_iterations: bool = False,
 ):
 
     if (
@@ -294,11 +299,27 @@ def solve_pressure(
 
         # b0 and bV are explicit source terms; they evaluate the state at V = 0
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
-        p0, _ = cg(A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op)
 
         # bV isolates the unit squeeze mode (-dt * 1)
         bV = -dt * jnp.ones_like(h_old)
-        pV, _ = cg(A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op)
+
+        if count_iterations:
+            # cg_diagnostic replicates stock cg's arithmetic exactly (plus an
+            # iteration counter) but lacks the implicit-diff VJP, so it must
+            # only be enabled for forward/benchmark runs
+            p0, info0 = cg_diagnostic(
+                A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op
+            )
+            pV, infoV = cg_diagnostic(
+                A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op
+            )
+            n_iters = (info0["iterations"], infoV["iterations"])
+            converged = info0["converged"] & infoV["converged"]
+        else:
+            p0, _ = cg(A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op)
+            pV, _ = cg(A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op)
+            n_iters = (jnp.asarray(-1.0), jnp.asarray(-1.0))
+            converged = jnp.asarray(-1.0)
 
         load0 = jnp.sum(p0) * (dx * dx)
         loadV = jnp.sum(pV) * (dx * dx)
@@ -322,7 +343,17 @@ def solve_pressure(
     else:
         # Prescribed kinematics / fixed velocity regime
         b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
-        p_new, _ = cg(A_op, b, **solver_kwargs)
+
+        if count_iterations:
+            p_new, info = cg_diagnostic(
+                A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op
+            )
+            n_iters = (info["iterations"], jnp.asarray(-1.0))
+            converged = info["converged"]
+        else:
+            p_new, _ = cg(A_op, b, **solver_kwargs)
+            n_iters = (jnp.asarray(-1.0), jnp.asarray(-1.0))
+            converged = jnp.asarray(-1.0)
         v_new = v_guess
 
         residual_vec = b - A_op(p_new)
@@ -332,4 +363,4 @@ def solve_pressure(
     if use_cavitation:
         p_new = jnp.maximum(p_new, 0.0)
 
-    return p_new, v_new, final_residual, p_sq_out
+    return p_new, v_new, final_residual, p_sq_out, n_iters, converged

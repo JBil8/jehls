@@ -167,7 +167,7 @@ def run_initialization_phase(
             else replace(current_cfg, scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
         )
 
-        p_new, v_sol, _, p_sq_new = solve_pressure(
+        p_new, v_sol, _, p_sq_new, _, _ = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
@@ -184,6 +184,7 @@ def run_initialization_phase(
             maxiter=sim_cfg.max_iter,
             use_cavitation=sim_cfg.use_cavitation,
             dense_elastic_matrix=dense_elastic_matrix,
+            count_iterations=sim_cfg.count_iterations,
         )
 
         w_new = compute_deformation(p_new, k_fft)

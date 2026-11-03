@@ -54,7 +54,7 @@ def make_chunk_step(
                 X, Y, static_shape, state.x_shift, pattern_cfg
             )
 
-            p_new, v_sol, final_residual, p_sq_new = solve_pressure(
+            p_new, v_sol, final_residual, p_sq_new, n_iters, conv_flag = solve_pressure(
                 p_guess=state.p,
                 w_old=state.w,
                 h_old=state.h,
@@ -72,6 +72,7 @@ def make_chunk_step(
                 use_cavitation=sim_cfg.use_cavitation,
                 dense_elastic_matrix=dense_elastic_matrix,
                 pV_guess=state.p_sq,
+                count_iterations=sim_cfg.count_iterations,
             )
 
             # =================================================================
@@ -98,6 +99,8 @@ def make_chunk_step(
                 beta_y=0.0,
             )
 
+            n_iter_p0, n_iter_pV = n_iters
+
             history = ChunkHistory(
                 D=state.D,
                 V=v_new,
@@ -109,6 +112,9 @@ def make_chunk_step(
                 hc=hc,
                 hmin=hmin,
                 x_shift=x_shift_new,
+                n_iter_p0=n_iter_p0,
+                n_iter_pV=n_iter_pV,
+                converged=conv_flag,
             )
 
             state_next = state.replace(

@@ -96,6 +96,7 @@ def main():
     chunk_step_fn.lower(state, *step_tail).compile()
 
     t0 = time.perf_counter()
+    io_time = 0.0
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
     print(
         f"Simulating {sim_cfg.NT_total} coupled steps on {platform}"
@@ -123,12 +124,14 @@ def main():
                 # Force CPU-GPU sync to frame the step duration in the profiler
                 jax.block_until_ready(state)
 
+        t_io = time.perf_counter()
         recorder.record_scalars(history)
 
         if (chunk_idx % sim_cfg.grid_save_interval == 0) or (
             chunk_idx == num_chunks - 1
         ):
             recorder.record_grids(p_snap=state.p, h_snap=state.h)
+        io_time += time.perf_counter() - t_io
 
         # Stop tracing immediately after the chunk is done
         if is_profiling_chunk:
@@ -146,8 +149,10 @@ def main():
             )
             break
 
+    total_time = time.perf_counter() - t0
     print(
-        f"Physics engine execution completed in {time.perf_counter() - t0:.3f} seconds."
+        f"Physics engine execution completed in {total_time:.3f} seconds "
+        f"(recorder I/O: {io_time:.3f} seconds)."
     )
 
 

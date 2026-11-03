@@ -529,3 +529,15 @@ def test_bounds_and_injection_fn_must_be_passed_together(monkeypatch):
 
     with pytest.raises(ValueError, match="bounds and injection_fn"):
         run_inverse_design(injection_fn=_injection_fn)
+
+
+def test_count_iterations_rejected_for_optimization(monkeypatch):
+    # cg_diagnostic has no implicit-diff VJP, so the AD loss must reject the
+    # flag up front instead of failing cryptically during differentiation
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["optimize.py", "--scenario", "impact", "--count_iterations", "True"],
+    )
+    with pytest.raises(ValueError, match="count_iterations"):
+        run_inverse_design()

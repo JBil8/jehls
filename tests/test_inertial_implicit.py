@@ -34,7 +34,7 @@ def _solve_inertial(h_old, w_old, k_fft, dx, mass, target_load, v_prev):
         beta_sliding=0.0,
     )
     grid_cfg = GridConfig(N=N, L=L)
-    p_new, v_new, _, _ = solve_pressure(
+    p_new, v_new, _, _, _, _ = solve_pressure(
         jnp.zeros_like(h_old),  # p_guess
         w_old,
         h_old,
@@ -102,3 +102,47 @@ def test_cavitation_rejected_for_inertial():
             grid_cfg,
             use_cavitation=True,
         )
+
+
+def test_iteration_diagnostics():
+    """--count_iterations swaps in cg_diagnostic: identical solutions + real counts."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        mass=0.7,
+        target_load=0.05,
+        beta_sliding=0.0,
+    )
+    grid_cfg = GridConfig(N=N, L=L)
+    args = (
+        jnp.zeros_like(h_old),  # p_guess
+        w_old,
+        h_old,
+        h_old,  # h_eval: explicit conductivity
+        -0.3,  # v_guess
+        k_fft,
+        DT,
+        dx,
+        cfg.stokes,
+        cfg.target_load,
+        cfg,
+        grid_cfg,
+    )
+
+    p_ref, v_ref, _, p_sq_ref, n_iter_ref, conv_ref = solve_pressure(*args)
+    assert [int(v) for v in n_iter_ref] == [-1, -1]
+    assert int(conv_ref) == -1
+
+    p_diag, v_diag, _, p_sq_diag, n_iter, conv = solve_pressure(
+        *args, count_iterations=True
+    )
+
+    # Same algorithm, same warm-start path: identical solutions
+    npt.assert_allclose(p_diag, p_ref, rtol=1e-8, atol=1e-10)
+    npt.assert_allclose(float(v_diag), float(v_ref), rtol=1e-8, atol=1e-12)
+    npt.assert_allclose(p_sq_diag, p_sq_ref, rtol=1e-8, atol=1e-10)
+    assert int(n_iter[0]) >= 1
+    assert int(n_iter[1]) >= 1
+    assert int(conv) == 1
