@@ -62,10 +62,6 @@ def generate_context_aware_hash(args) -> str:
     if getattr(args, "add_roughness", False):
         hash_dict["roughness_amp"] = args.roughness_amp
 
-    # Predictor-Corrector Dependency
-    if getattr(args, "use_pc", False):
-        hash_dict["use_pc"] = True
-
     # cavitation Dependency
     if getattr(args, "use_cavitation", False):
         hash_dict["use_cavitation"] = True

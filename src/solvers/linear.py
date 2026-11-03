@@ -229,10 +229,14 @@ def solve_pressure(
     dense_elastic_matrix: jnp.ndarray | None = None,
 ):
 
-    if cfg.scheme == IntegrationScheme.LOAD_CONTROL and use_cavitation:
+    if (
+        cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL)
+        and use_cavitation
+    ):
         raise ValueError(
             "Fatal: Cavitation (half-Sommerfeld) is mathematically incompatible "
-            "with the algebraic pressure splitting used in LOAD_CONTROL."
+            "with the algebraic pressure splitting used in LOAD_CONTROL "
+            "and INERTIAL schemes."
         )
 
     max_levels = get_multigrid_levels(grid_cfg)
@@ -275,11 +279,12 @@ def solve_pressure(
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 
-    if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-        # b0 and bV are explicit source terms; they MUST use h_old
+    if cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
+        # b0 and bV are explicit source terms; they evaluate the state at V = 0
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
         p0, _ = cg(A_op, b0, **solver_kwargs)
 
+        # bV isolates the unit squeeze mode (-dt * 1)
         bV = -dt * jnp.ones_like(h_old)
         pV, _ = cg(
             A_op, bV, x0=jnp.zeros_like(p_guess), tol=tol, maxiter=maxiter, M=M_op
@@ -288,7 +293,15 @@ def solve_pressure(
         load0 = jnp.sum(p0) * (dx * dx)
         loadV = jnp.sum(pV) * (dx * dx)
 
-        v_new = (target_load - load0) / loadV
+        if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
+            v_new = (target_load - load0) / loadV
+        else:  # IntegrationScheme.INERTIAL (Implicit V^{n+1})
+            # cfg.mass corresponds to the dimensionless mass M
+            v_new = (cfg.mass * v_guess + dt * (load0 - target_load)) / (
+                cfg.mass - dt * loadV
+            )
+
+        # Superposition of the exact future pressure field (no 3rd solve needed!)
         p_new = p0 + v_new * pV
 
         b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg)
@@ -296,6 +309,7 @@ def solve_pressure(
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
 
     else:
+        # Prescribed kinematics / fixed velocity regime
         b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
         p_new, _ = cg(A_op, b, **solver_kwargs)
         v_new = v_guess

@@ -120,7 +120,6 @@ class PatternConfig:
         "grid_save_interval",
         "scenario",
         "seed",
-        "use_pc",
         "use_cavitation",
     )
 )
@@ -136,5 +135,4 @@ class SimulationConfig:
     initial_gap: float = 1.0
     scenario: str = "impact"
     seed: int = 42
-    use_pc: bool = False  # predictor-corrector flag
     use_cavitation: bool = False  # cavitation flag

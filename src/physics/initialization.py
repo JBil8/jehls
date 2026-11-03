@@ -157,6 +157,16 @@ def run_initialization_phase(
         )
         current_cfg = replace(phys_cfg, beta_sliding=float(beta_ini[i + 1]))
 
+        # Non-load-control schemes prescribe kinematics from the ramp arrays,
+        # so force the fixed-velocity solve path: INERTIAL would otherwise run
+        # the implicit two-solve split and return a pressure inconsistent with
+        # the prescribed d_ini/v_ini ramp.
+        solver_cfg = (
+            current_cfg
+            if is_load_control
+            else replace(current_cfg, scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
+        )
+
         p_new, v_sol, _ = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
@@ -168,7 +178,7 @@ def run_initialization_phase(
             dx=grid_cfg.dx,
             stokes=phys_cfg.stokes,
             target_load=current_load,
-            cfg=current_cfg,
+            cfg=solver_cfg,
             grid_cfg=grid_cfg,
             tol=sim_cfg.tolerance,
             maxiter=sim_cfg.max_iter,

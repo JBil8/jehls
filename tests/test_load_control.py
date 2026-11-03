@@ -24,17 +24,18 @@ def test_augmented_solver_consistency():
     # =======================================================
     # Phase 1: Kinematic Forward Solve
     # =======================================================
+    V_fixed = -1.0  # Approaching at constant velocity
     cfg_kinematic = PhysicsConfig(
-        scheme=IntegrationScheme.INERTIAL,
+        scheme=IntegrationScheme.PRESCRIBED_KINEMATICS,
         stokes=100.0,
         beta_sliding=0.0,
+        prescribed_v=V_fixed,
     )
     grid_cfg = GridConfig(N=N, L=L)
 
-    V_fixed = -1.0  # Approaching at constant velocity
     p_guess = jnp.zeros_like(h_old)
 
-    # Pass 0.0 as target_load since it's ignored in INERTIAL mode
+    # target_load is unused in PRESCRIBED_KINEMATICS mode
     p_kinematic, V_kinematic, _ = solve_pressure(
         p_guess,
         w_old,

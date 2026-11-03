@@ -71,7 +71,7 @@ measure_one_logged() {
 # Cases share the same few-steps / chunk_size flags so the peak VRAM columns
 # are directly comparable:
 #   impact_fwd  : forward-only inertial impact
-#   tribo_pc_fwd: forward-only load-control tribology with predictor-corrector
+#   tribo_fwd   : forward-only load-control tribology (two CG solves per step)
 #   opt_impact  : one-step inverse design for impact (whole loss+grad program);
 #                 restricted to N <= 2048 because compile time of the unrolled
 #                 AD program becomes prohibitive at the top end.
@@ -100,7 +100,7 @@ for N in "${FRONT_N[@]}"; do
 done
 
 for N in "${FRONT_N[@]}"; do
-    printf "tribo_pc_fwd | %s | %s\n" "$N" "$(measure_one uv run python main.py \
+    printf "tribo_fwd | %s | %s\n" "$N" "$(measure_one uv run python main.py \
         --scenario tribology \
         --scheme load_control \
         --stokes 1.0 \
@@ -112,7 +112,6 @@ for N in "${FRONT_N[@]}"; do
         --NT_total 100 \
         --beta_sliding 1.0 \
         --target_load 2.09 \
-        --use_pc True \
         --base_dir $SCRATCH_DIR/results \
         --chunk_size 50)"
 done
@@ -195,8 +194,7 @@ for N in 8192 16384; do
 done
 
 # Real optimization workload shape: load_control doubles the CG solves per
-# step and use_pc doubles the solve passes, so this pair matches
-# submit_optimization.sh's scheme rather than the impact sweep above.
+# step so this pair matches submit_optimization.sh's scheme rather than the impact sweep above.
 for N in "${OPT_N[@]}"; do
     LOG="$sweep_dir/mem_ad_tribo_${N}_fwd.log"
     printf "mem_ad_tribo_fwd | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
@@ -211,7 +209,6 @@ for N in "${OPT_N[@]}"; do
         --NT_total 100 \
         --beta_sliding 1.0 \
         --target_load 2.09 \
-        --use_pc True \
         --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part fwd)"
@@ -231,7 +228,6 @@ for N in "${OPT_N[@]}"; do
         --NT_total 100 \
         --beta_sliding 1.0 \
         --target_load 2.09 \
-        --use_pc True \
         --base_dir $SCRATCH_DIR/results \
         --chunk_size 50 \
         --part grad)"

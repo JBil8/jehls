@@ -167,6 +167,59 @@ def test_inverse_design_gradient_flows():
     assert float(grads["pattern_amp"]) != 0.0
 
 
+def test_inverse_design_gradient_flows_inertial():
+    # INERTIAL runs the implicit two-solve split (p0, pV) plus the closed-form
+    # V^{n+1} inside the unrolled loss, the path of impact inverse design.
+    # scenario="impact" starts the unrolled sim at the ramp endpoint v=-1 so
+    # squeeze pressure (and hence Fx) is nonzero from the first step; the
+    # friction objective is the vehicle because impact_restitution would clamp
+    # at zero (no rebound within a few steps) and give vacuous gradients
+    shape_cfg = ShapeConfig()
+    grid_cfg = GridConfig(N=32, L=3.0)
+    phys_cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        target_load=0.0,
+        beta_sliding=1.0,
+    )
+    sim_cfg = SimulationConfig(
+        dt=1e-2,
+        NT_ini=4,
+        NT_total=8,
+        chunk_size=4,
+        scenario="impact",
+    )
+
+    _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
+        grid_cfg, shape_cfg, jax.random.PRNGKey(0)
+    )
+
+    loss_fn = create_loss_function(
+        X,
+        Y,
+        static_shape,
+        k_fft,
+        base_phys_cfg=phys_cfg,
+        base_grid_cfg=grid_cfg,
+        base_sim_cfg=sim_cfg,
+        base_pattern_cfg=PatternConfig(),
+        base_shape_cfg=shape_cfg,
+        bounds_dict=BOUNDS,
+        injection_fn=_injection_fn,
+        objective_fns=get_tribology_friction_objective(warmup_chunks=1),
+    )
+
+    raw_vars = {k: jnp.array(0.0) for k in BOUNDS}
+    (loss, _history), grads = jax.value_and_grad(loss_fn, has_aux=True)(raw_vars)
+
+    # Finite loss and gradients through the implicit V^{n+1} closed form
+    assert jnp.isfinite(loss)
+    for _key, grad in grads.items():
+        assert jnp.isfinite(grad)
+
+    assert float(grads["pattern_amp"]) != 0.0
+
+
 def test_inverse_design_gradient_matches_finite_differences():
     # N=64 is the smallest grid whose differentiated path covers the multigrid
     # recursion (at N=32 get_multigrid_levels returns 1 and v_cycle
@@ -223,6 +276,73 @@ def test_inverse_design_gradient_matches_finite_differences():
     # Reverse mode is what the optimizer (value_and_grad) uses. eps=1e-4
     # balances FD truncation against CG solver noise (tol=1e-6); tolerances
     # are loosened from the 1e-5 float64 default accordingly
+    check_grads(
+        scalar_loss,
+        (raw_vars,),
+        order=1,
+        modes=("rev",),
+        eps=1e-4,
+        rtol=1e-3,
+        atol=1e-5,
+    )
+
+
+def test_inverse_design_gradient_inertial_matches_finite_differences():
+    # Validates the adjoint of the implicit rigid-body update
+    # V^{n+1} = (M V^n + dt (int p0 - F_ext)) / (M - dt int pV) against finite
+    # differences: the closed form couples the two CG solutions, so a wrong
+    # transpose through load0/loadV or the denominator would show up here
+    shape_cfg = ShapeConfig()
+    grid_cfg = GridConfig(N=64, L=3.0)
+    phys_cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        target_load=0.0,
+        beta_sliding=1.0,
+    )
+    sim_cfg = SimulationConfig(
+        dt=1e-2,
+        NT_ini=2,
+        NT_total=2,
+        chunk_size=1,
+        scenario="impact",
+    )
+
+    _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
+        grid_cfg, shape_cfg, jax.random.PRNGKey(0)
+    )
+
+    loss_fn = create_loss_function(
+        X,
+        Y,
+        static_shape,
+        k_fft,
+        base_phys_cfg=phys_cfg,
+        base_grid_cfg=grid_cfg,
+        base_sim_cfg=sim_cfg,
+        base_pattern_cfg=PatternConfig(),
+        base_shape_cfg=shape_cfg,
+        bounds_dict=BOUNDS,
+        injection_fn=_injection_fn,
+        objective_fns=get_tribology_friction_objective(warmup_chunks=1),
+    )
+
+    raw_vars = {k: jnp.array(0.0) for k in BOUNDS}
+
+    # Guard against a vacuous pass: if every gradient were zero, the FD
+    # comparison below would agree trivially
+    (loss, _history), grads = jax.value_and_grad(loss_fn, has_aux=True)(raw_vars)
+    assert jnp.isfinite(loss)
+    for grad in grads.values():
+        assert jnp.isfinite(grad)
+    assert float(grads["pattern_amp"]) != 0.0
+
+    def scalar_loss(raw_vars):
+        # check_grads differentiates the full output; drop the history tuple
+        return loss_fn(raw_vars)[0]
+
+    # Same tolerance rationale as the LOAD_CONTROL variant above: eps=1e-4
+    # balances FD truncation against CG solver noise (tol=1e-6)
     check_grads(
         scalar_loss,
         (raw_vars,),
