@@ -53,5 +53,5 @@ Metrics and per-step chunk histories are logged to MLflow (experiment `inverse_d
 sbatch benchmarks/memory_profile.sh
 ```
 
-Three labeled sweeps (forward-only impact, load-control + predictor-corrector tribology, one-step inverse design) sharing time/chunk flags, reporting peak VRAM per grid size.
+Three labeled sweeps (forward-only impact, load-control tribology, one-step inverse design) sharing time/chunk flags, reporting peak VRAM per grid size.
 

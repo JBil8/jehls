@@ -1,0 +1,104 @@
+import jax.numpy as jnp
+import pytest
+from numpy import testing as npt
+
+from config import GridConfig, IntegrationScheme, PhysicsConfig
+from src.solvers.linear import solve_pressure
+
+N = 256
+L = 2.0
+DT = 0.01
+
+
+def _squeeze_setup():
+    """Paraboloid over a fluid film with a small pre-existing deflection."""
+    dx = L / N
+    x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+    X, Y = jnp.meshgrid(x, x, indexing="ij")
+
+    h_old = 0.1 + (X**2 + Y**2) / 2.0
+    # Pre-pressurized elastic deflection so the base (V=0) solve is nontrivial
+    w_old = 0.01 * jnp.exp(-(X**2 + Y**2) / 0.05)
+    # Constant unit kernel: the implicit-velocity identities under test are
+    # independent of the (linear) elastic operator, and this keeps it cheap.
+    k_fft = jnp.ones((2 * N, N + 1))
+    return h_old, w_old, k_fft, dx
+
+
+def _solve_inertial(h_old, w_old, k_fft, dx, mass, target_load, v_prev):
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        mass=mass,
+        target_load=target_load,
+        beta_sliding=0.0,
+    )
+    grid_cfg = GridConfig(N=N, L=L)
+    p_new, v_new, _ = solve_pressure(
+        jnp.zeros_like(h_old),  # p_guess
+        w_old,
+        h_old,
+        h_old,  # h_eval: explicit conductivity
+        v_prev,
+        k_fft,
+        DT,
+        dx,
+        cfg.stokes,
+        cfg.target_load,
+        cfg,
+        grid_cfg,
+    )
+    return cfg, p_new, v_new
+
+
+def test_implicit_velocity_satisfies_newtons_law():
+    """V^{n+1} from the two-solve split satisfies the implicit momentum balance."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    mass, target_load, v_prev = 0.7, 0.05, -0.3
+    _, p_new, v_new = _solve_inertial(
+        h_old, w_old, k_fft, dx, mass, target_load, v_prev
+    )
+
+    force = jnp.sum(p_new) * dx**2
+    expected = v_prev + (force - target_load) / mass * DT
+    npt.assert_allclose(float(v_new), float(expected), rtol=1e-8, atol=1e-10)
+
+
+def test_heavier_mass_damps_velocity_update():
+    """|V^{n+1} - V^n| decreases strictly with M (denominator M - dt*loadV > M > 0)."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    target_load, v_prev = 0.05, -0.3
+    deltas = []
+    for mass in (0.5, 2.0, 20.0):
+        _, _, v_new = _solve_inertial(
+            h_old, w_old, k_fft, dx, mass, target_load, v_prev
+        )
+        deltas.append(abs(float(v_new) - v_prev))
+
+    assert deltas[0] > deltas[1] > deltas[2] > 0.0
+
+
+def test_cavitation_rejected_for_inertial():
+    """Half-Sommerfeld clamping is incompatible with the algebraic V-split."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL, stokes=100.0)
+    grid_cfg = GridConfig(N=N, L=L)
+    with pytest.raises(ValueError, match="Cavitation"):
+        solve_pressure(
+            jnp.zeros_like(h_old),
+            w_old,
+            h_old,
+            h_old,
+            0.0,
+            k_fft,
+            DT,
+            dx,
+            cfg.stokes,
+            0.0,
+            cfg,
+            grid_cfg,
+            use_cavitation=True,
+        )
