@@ -54,7 +54,7 @@ def make_chunk_step(
                 X, Y, static_shape, state.x_shift, pattern_cfg
             )
 
-            p_new, v_sol, final_residual = solve_pressure(
+            p_new, v_sol, final_residual, p_sq_new = solve_pressure(
                 p_guess=state.p,
                 w_old=state.w,
                 h_old=state.h,
@@ -71,6 +71,7 @@ def make_chunk_step(
                 target_load=phys_cfg.target_load,
                 use_cavitation=sim_cfg.use_cavitation,
                 dense_elastic_matrix=dense_elastic_matrix,
+                pV_guess=state.p_sq,
             )
 
             # =================================================================
@@ -112,6 +113,7 @@ def make_chunk_step(
 
             state_next = state.replace(
                 p=p_new,
+                p_sq=p_sq_new,
                 w=w_new,
                 h=h_new,
                 D=d_new,

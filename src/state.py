@@ -25,6 +25,7 @@ class ChunkHistory(NamedTuple):
 @struct.dataclass
 class SimulationState:
     p: jnp.ndarray
+    p_sq: jnp.ndarray  # squeeze-mode pressure pV (CG warm start)
     w: jnp.ndarray
     h: jnp.ndarray
     D: float
@@ -51,9 +52,12 @@ def create_initial_state(
     N = grid_cfg.N
 
     p0 = jnp.zeros((N, N), dtype=jnp.float64)
+    p_sq0 = jnp.zeros((N, N), dtype=jnp.float64)
     w0 = jnp.zeros((N, N), dtype=jnp.float64)
 
     # Gap thickness h is the sum of the rigid geometry, current gap D, and deformation
     h0 = d_init + rigid_shape + w0
 
-    return SimulationState(p=p0, w=w0, h=h0, D=d_init, V=v_init, t=t_init, step=0)
+    return SimulationState(
+        p=p0, p_sq=p_sq0, w=w0, h=h0, D=d_init, V=v_init, t=t_init, step=0
+    )

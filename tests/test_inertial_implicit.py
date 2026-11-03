@@ -34,7 +34,7 @@ def _solve_inertial(h_old, w_old, k_fft, dx, mass, target_load, v_prev):
         beta_sliding=0.0,
     )
     grid_cfg = GridConfig(N=N, L=L)
-    p_new, v_new, _ = solve_pressure(
+    p_new, v_new, _, _ = solve_pressure(
         jnp.zeros_like(h_old),  # p_guess
         w_old,
         h_old,

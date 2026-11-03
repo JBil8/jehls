@@ -227,6 +227,7 @@ def solve_pressure(
     maxiter: int = 500,
     use_cavitation: bool = False,
     dense_elastic_matrix: jnp.ndarray | None = None,
+    pV_guess: jnp.ndarray | None = None,
 ):
 
     if (
@@ -280,15 +281,24 @@ def solve_pressure(
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 
     if cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
+        # Warm starts: recover the previous base component from the stored
+        # total (p = p0 + V * pV) so the p0 solve is not polluted by the
+        # squeeze mode; the pV RHS (-dt * 1) is step-invariant, so the
+        # previous pV is a near-optimal guess for the drifted operator
+        if pV_guess is None:
+            p0_x0 = p_guess
+            pV_x0 = jnp.zeros_like(p_guess)
+        else:
+            p0_x0 = p_guess - v_guess * pV_guess
+            pV_x0 = pV_guess
+
         # b0 and bV are explicit source terms; they evaluate the state at V = 0
         b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
-        p0, _ = cg(A_op, b0, **solver_kwargs)
+        p0, _ = cg(A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op)
 
         # bV isolates the unit squeeze mode (-dt * 1)
         bV = -dt * jnp.ones_like(h_old)
-        pV, _ = cg(
-            A_op, bV, x0=jnp.zeros_like(p_guess), tol=tol, maxiter=maxiter, M=M_op
-        )
+        pV, _ = cg(A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op)
 
         load0 = jnp.sum(p0) * (dx * dx)
         loadV = jnp.sum(pV) * (dx * dx)
@@ -307,6 +317,7 @@ def solve_pressure(
         b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg)
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
+        p_sq_out = pV
 
     else:
         # Prescribed kinematics / fixed velocity regime
@@ -316,8 +327,9 @@ def solve_pressure(
 
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
+        p_sq_out = jnp.zeros_like(p_new)
 
     if use_cavitation:
         p_new = jnp.maximum(p_new, 0.0)
 
-    return p_new, v_new, final_residual
+    return p_new, v_new, final_residual, p_sq_out

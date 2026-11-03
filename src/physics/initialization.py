@@ -167,7 +167,7 @@ def run_initialization_phase(
             else replace(current_cfg, scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
         )
 
-        p_new, v_sol, _ = solve_pressure(
+        p_new, v_sol, _, p_sq_new = solve_pressure(
             p_guess=state.p,
             w_old=state.w,
             h_old=state.h,
@@ -197,6 +197,7 @@ def run_initialization_phase(
 
         state = state.replace(
             p=p_new,
+            p_sq=p_sq_new,
             w=w_new,
             h=h_new,
             D=current_d,
