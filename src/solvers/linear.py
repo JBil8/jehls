@@ -13,16 +13,13 @@ from src.physics.elasticity import (
     precompute_elastic_kernels,
 )
 from src.physics.lubrication import (
-    apply_fluid_operator_from_faces,
     build_conductivity_hierarchy,
     compute_face_conductivities,
     compute_face_conductivities_from_h,
+    reynolds_divergence_from_h,
     reynolds_divergence_from_h3,
 )
-from src.physics.residuals import (
-    apply_linear_operator_from_faces,
-    build_rhs,
-)
+from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
 
 
@@ -58,6 +55,15 @@ def compute_fluid_diagonal_from_faces(
 
 
 @jax.jit
+def compute_fluid_diagonal_from_h(
+    h: jnp.ndarray, dt: float, dx: float, stokes: float
+) -> jnp.ndarray:
+    """Exact fluid-operator diagonal from the cell-centered gap h."""
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities_from_h(h)
+    return compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
+
+
+@jax.jit
 def compute_fluid_diagonal(
     h3: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
@@ -90,7 +96,7 @@ def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
 def jacobi_smooth(
     e: jnp.ndarray,
     r: jnp.ndarray,
-    faces: tuple,
+    h: jnp.ndarray,
     dt: float,
     dx: float,
     stokes: float,
@@ -98,17 +104,53 @@ def jacobi_smooth(
     omegas: jnp.ndarray,
 ) -> jnp.ndarray:
     """Stationary weighted Jacobi smoother using diagonal elasticity (K_00)
-    and the exact fluid diagonal.
+    and the exact fluid operator.
 
-    ``faces`` = (h3_E, h3_W, h3_N, h3_S), precomputed once per solve by the
-    caller (they depend only on h3, which is constant across the relaxation
-    scan), so each sweep costs only the p-padding + 4 gradient differences.
+    The padded, extrapolated gap ``h_pad`` is loop-invariant and built once
+    per call; each sweep computes the harmonic face conductivities,
+    gradients and divergence as one fused elementwise chain reading ``h_pad``
+    and ``e``. Memory-traffic-equivalent to the baseline smoother on GPU --
+    materializing precomputed face arrays here would defeat kernel fusion.
     """
-    h3_E, h3_W, h3_N, h3_S = faces
-    D = K_00 + compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
+    h_pad = jnp.pad(h, 1, mode="constant")
+    h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
+    h_pad = h_pad.at[-1, 1:-1].set(
+        jnp.maximum(2.0 * h[-1, :] - h[-2, :], 0.5 * h[-1, :])
+    )
+    h_pad = h_pad.at[1:-1, 0].set(jnp.maximum(2.0 * h[:, 0] - h[:, 1], 0.5 * h[:, 0]))
+    h_pad = h_pad.at[1:-1, -1].set(
+        jnp.maximum(2.0 * h[:, -1] - h[:, -2], 0.5 * h[:, -1])
+    )
+
+    D = K_00 + compute_fluid_diagonal_from_h(h, dt, dx, stokes)
 
     def body_fun(e_val, omega):
-        fluid_div = apply_fluid_operator_from_faces(e_val, h3_E, h3_W, h3_N, h3_S, dx)
+        h3_pad = h_pad**3
+        h3_E = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+            h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1] + 1e-15
+        )
+        h3_W = (2.0 * h3_pad[:-2, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+            h3_pad[:-2, 1:-1] + h3_pad[1:-1, 1:-1] + 1e-15
+        )
+        h3_N = (2.0 * h3_pad[1:-1, 2:] * h3_pad[1:-1, 1:-1]) / (
+            h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1] + 1e-15
+        )
+        h3_S = (2.0 * h3_pad[1:-1, :-2] * h3_pad[1:-1, 1:-1]) / (
+            h3_pad[1:-1, :-2] + h3_pad[1:-1, 1:-1] + 1e-15
+        )
+
+        p_pad = jnp.pad(e_val, 1, mode="constant", constant_values=0.0)
+        p_pad = p_pad.at[0, 1:-1].set(-e_val[0, :])
+        p_pad = p_pad.at[-1, 1:-1].set(-e_val[-1, :])
+        p_pad = p_pad.at[1:-1, 0].set(-e_val[:, 0])
+        p_pad = p_pad.at[1:-1, -1].set(-e_val[:, -1])
+
+        dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
+        dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
+        dp_N = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
+        dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
+
+        fluid_div = (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
         A_e = K_00 * e_val - dt * stokes * fluid_div
         e_next = e_val + omega * (r - A_e) / D
         return e_next, None
@@ -181,7 +223,7 @@ def build_dense_fluid_matrix(
 @jax.named_scope("v_cycle")
 def v_cycle(
     r: jnp.ndarray,
-    faces_hierarchy: tuple,
+    h_hierarchy: tuple,
     A_cho_mat: jnp.ndarray,  # Expect only the factorized array
     dt: float,
     dx_fine: float,
@@ -191,7 +233,7 @@ def v_cycle(
 ) -> jnp.ndarray:
 
     dx_l = dx_fine * (2**level)
-    faces_l = faces_hierarchy[level]
+    h_l = h_hierarchy[level]
     K_00_l = boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
@@ -202,11 +244,11 @@ def v_cycle(
 
     # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, faces_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
+        jnp.zeros_like(r), r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
     )
 
     # INEXACT but fast residual computation (diagonal elasticity only)
-    fluid_div = apply_fluid_operator_from_faces(e, *faces_l, dx_l)
+    fluid_div = reynolds_divergence_from_h(e, h_l, dx_l)
     A_e = K_00_l * e - dt * stokes * fluid_div
     res_l = r - A_e
 
@@ -215,7 +257,7 @@ def v_cycle(
 
     e_coarse = v_cycle(
         res_coarse,
-        faces_hierarchy,
+        h_hierarchy,
         A_cho_mat,
         dt,
         dx_fine,
@@ -227,7 +269,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, faces_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
+    e = jacobi_smooth(e, r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
 
     return e
 
@@ -287,13 +329,12 @@ def solve_pressure(
         dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
 
     # Per-step data: the conductivity hierarchy must reflect the updated guess.
-    # The harmonic face conductivities are computed ONCE per solve for every
-    # level (h_eval is fixed during CG), so neither the matvec nor the
-    # smoother recomputes them per iteration.
+    # The gap hierarchy (h per level) feeds the fused fluid operator in both
+    # the matvec and the smoother; no face conductivities are materialized on
+    # the per-iteration path (they would defeat GPU kernel fusion).
     h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
-    faces_fine = compute_face_conductivities_from_h(h_eval)
-    faces_hierarchy = (faces_fine,) + tuple(
-        compute_face_conductivities(h3_l) for h3_l in h3_hierarchy[1:]
+    h_hierarchy = (h_eval,) + tuple(
+        jnp.cbrt(jnp.maximum(h3_l, 0.0)) for h3_l in h3_hierarchy[1:]
     )
     h3_coarsest = h3_hierarchy[-1]
     dx_coarsest = dx * (2 ** (max_levels - 1))
@@ -306,12 +347,12 @@ def solve_pressure(
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
-        return apply_linear_operator_from_faces(p, k_fft, dt, dx, stokes, *faces_fine)
+        return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
 
     def M_op(x):
         return v_cycle(
             x,
-            faces_hierarchy,
+            h_hierarchy,
             A_cho_mat,  # Pass only the array
             dt,
             dx,

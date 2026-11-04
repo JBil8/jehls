@@ -12,10 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import precompute_elastic_kernels
-from src.physics.lubrication import (
-    build_conductivity_hierarchy,
-    compute_face_conductivities,
-)
+from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import (
@@ -64,12 +61,14 @@ def solve_pressure_benchmark(
         A_dense = dense_elastic_matrix + dense_fluid_matrix
         A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
-        faces_hierarchy = tuple(compute_face_conductivities(h3) for h3 in h3_hierarchy)
+        h_hierarchy = (h_old,) + tuple(
+            jnp.cbrt(jnp.maximum(h3, 0.0)) for h3 in h3_hierarchy[1:]
+        )
 
         def M_op(x):
             return v_cycle(
                 x,
-                faces_hierarchy,
+                h_hierarchy,
                 A_cho_mat,
                 dt,
                 dx,

@@ -101,9 +101,9 @@ def apply_fluid_operator_from_faces(
 def reynolds_divergence_from_h3(
     p: jnp.ndarray, h3: jnp.ndarray, dx: float
 ) -> jnp.ndarray:
-    """Computes div(h^3 grad(p)) from cell-centered h^3 with p_ghost = -p_interior."""
-    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
-    return apply_fluid_operator_from_faces(p, h3_E, h3_W, h3_N, h3_S, dx)
+    """h^3-input variant (cbrt round-trip) for callers holding conductivity
+    only; the fused from-h form is the GPU hot-path variant."""
+    return reynolds_divergence_from_h(p, jnp.cbrt(jnp.maximum(h3, 0.0)), dx)
 
 
 @jit
@@ -115,9 +115,50 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
 def reynolds_divergence_from_h(
     p: jnp.ndarray, h: jnp.ndarray, dx: float
 ) -> jnp.ndarray:
-    """div(h^3 grad(p)) from the cell-centered gap h (no cbrt round-trip)."""
-    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities_from_h(h)
-    return apply_fluid_operator_from_faces(p, h3_E, h3_W, h3_N, h3_S, dx)
+    """div(h^3 grad(p)) from the cell-centered gap h (no cbrt round-trip).
+
+    GPU hot-path form: the extrapolated ghosts, harmonic face conductivities,
+    gradients and boundary mirrors are one fused elementwise chain reading
+    ``h`` and ``p`` -- do not split the face conductivities out on per-
+    iteration paths, where materialized face arrays defeat kernel fusion.
+    """
+    h_pad = jnp.pad(h, 1, mode="constant")
+    h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
+    h_pad = h_pad.at[-1, 1:-1].set(
+        jnp.maximum(2.0 * h[-1, :] - h[-2, :], 0.5 * h[-1, :])
+    )
+    h_pad = h_pad.at[1:-1, 0].set(jnp.maximum(2.0 * h[:, 0] - h[:, 1], 0.5 * h[:, 0]))
+    h_pad = h_pad.at[1:-1, -1].set(
+        jnp.maximum(2.0 * h[:, -1] - h[:, -2], 0.5 * h[:, -1])
+    )
+    h3_pad = h_pad**3
+    eps = 1e-15
+
+    h3_E = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1] + eps
+    )
+    h3_W = (2.0 * h3_pad[:-2, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[:-2, 1:-1] + h3_pad[1:-1, 1:-1] + eps
+    )
+    h3_N = (2.0 * h3_pad[1:-1, 2:] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1] + eps
+    )
+    h3_S = (2.0 * h3_pad[1:-1, :-2] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[1:-1, :-2] + h3_pad[1:-1, 1:-1] + eps
+    )
+
+    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
+    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
+    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
+    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
+    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
+
+    dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
+    dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
+    dp_N = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
+    dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
+
+    return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
 
 
 @jit

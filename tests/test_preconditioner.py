@@ -3,10 +3,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
-from src.physics.lubrication import (
-    compute_face_conductivities,
-    restrict_conductivity,
-)
+from src.physics.lubrication import restrict_conductivity
 from src.solvers.linear import (
     apply_fluid_operator,
     build_dense_elastic_matrix,
@@ -70,17 +67,16 @@ def test_v_cycle_execution():
     h3_fine = h**3
     h3_1 = restrict_conductivity(h3_fine)
     h3_2 = restrict_conductivity(h3_1)
-    hierarchy = (h3_fine, h3_1, h3_2)
-    faces_hierarchy = tuple(compute_face_conductivities(h3) for h3 in hierarchy)
+    h_hierarchy = (h,) + tuple(jnp.cbrt(jnp.maximum(h3, 0.0)) for h3 in (h3_1, h3_2))
 
-    max_levels = len(hierarchy)
+    max_levels = len(h_hierarchy)
 
     N_coarsest = N // (2 ** (max_levels - 1))
     k_fft_coarsest = precompute_elastic_kernels(
         N_coarsest, dx * (2 ** (max_levels - 1))
     )
 
-    h3_coarsest = hierarchy[-1]
+    h3_coarsest = h3_2
     dx_coarsest = dx * (2 ** (max_levels - 1))
 
     dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
@@ -94,7 +90,7 @@ def test_v_cycle_execution():
     # Execute the unrolled JAX function with the extracted array
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
         r,
-        faces_hierarchy,
+        h_hierarchy,
         A_cho_mat,
         dt,
         dx,
