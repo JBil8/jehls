@@ -28,6 +28,7 @@ dev = [
     "ruff>=0.15.18",
     "tensorboard>=2.21.0",
     "tensorboard-plugin-profile>=2.23.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 

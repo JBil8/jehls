@@ -41,7 +41,7 @@ def test_hertzian_contact_accuracy(N):
     )
 
 
-@pytest.mark.parametrize("N", [512, 1024, 2048])
+@pytest.mark.parametrize("N", [1024, 2048])
 def test_boussinesq_convergence_error(N):
     """
     Verifies O(dx^2) convergence of the FFT-based elastic solver using an

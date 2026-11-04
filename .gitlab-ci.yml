@@ -39,4 +39,4 @@ test:
   stage: check
   script:
     - uv sync --frozen --group dev
-    - uv run pytest
+    - uv run pytest -n auto

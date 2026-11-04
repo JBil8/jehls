@@ -18,15 +18,6 @@ from src.solvers.krylov_diagnostics import cg_diagnostic
 
 
 @jax.jit
-def compute_jacobi_preconditioner(
-    h_old: jnp.ndarray, dt: float, dx: float, stokes: float
-) -> jnp.ndarray:
-    K_00 = boussinesq_cell_k0(dx)
-    reynolds_diag = dt * stokes * (4.0 * h_old**3) / (dx**2)
-    return K_00 + reynolds_diag
-
-
-@jax.jit
 def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
     """Computes div(h^3 grad(p)) from cell-centered h^3.
     Uses second-order central differences with Dirichlet boundary conditions (p=0).

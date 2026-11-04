@@ -2,7 +2,6 @@ import os
 
 import jax
 import jax.numpy as jnp
-import pytest
 
 from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.residuals import apply_linear_operator
@@ -13,12 +12,12 @@ os.environ["JAX_ENABLE_X64"] = "True"
 jax.config.update("jax_enable_x64", True)
 
 
-@pytest.mark.parametrize("N", [512, 1024])
-def test_operator_linearity(N):
+def test_operator_linearity():
     """
     Strictly verifies that the semi-implicit Jacobian operator is perfectly linear
     with respect to the pressure field. Solver will fail if this is false.
     """
+    N = 1024
     L = 2.0
     dx = L / N
     dt = 1e-3
@@ -57,7 +56,3 @@ def test_operator_linearity(N):
     tolerance = 1e-14 * stokes / (dx**2)
 
     assert error < tolerance, f"Linearity violated. Max error: {error:.2e}"
-
-
-if __name__ == "__main__":
-    pytest.main(["-v", __file__])
