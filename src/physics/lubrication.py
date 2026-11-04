@@ -6,7 +6,7 @@ from jax import jit
 def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
     dh_dx = jnp.zeros_like(h)
 
-    # Interior: 2nd-order central difference
+    # Interior: 2nd-order central difference along axis 0 (X = sliding direction)
     dh_dx = dh_dx.at[1:-1, :].set((h[2:, :] - h[:-2, :]) / (2.0 * dx))
 
     # Boundaries: 2nd-order asymmetric (3-point) difference
@@ -26,41 +26,46 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
     # The boundary flux gradient is then exact:
     # (p_center - (-p_center)) / dx = 2*p_center / dx.
     p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
-    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # Top ghost
-    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # Bottom ghost
-    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # Left ghost
-    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # Right ghost
+    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
+    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
+    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
+    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
 
-    # Neumann condition (grad h = 0) is physically correct for padding conductivity
-    h_pad = jnp.pad(h, 1, mode="edge")
+    # Linear extrapolation for h preserves the slope, avoiding 1st-order flattening
+    h_pad = jnp.pad(h, 1, mode="constant")
+    h_pad = h_pad.at[0, 1:-1].set(2.0 * h[0, :] - h[1, :])  # -X ghost
+    h_pad = h_pad.at[-1, 1:-1].set(2.0 * h[-1, :] - h[-2, :])  # +X ghost
+    h_pad = h_pad.at[1:-1, 0].set(2.0 * h[:, 0] - h[:, 1])  # -Y ghost
+    h_pad = h_pad.at[1:-1, -1].set(2.0 * h[:, -1] - h[:, -2])  # +Y ghost
+
+    # Positivity floor: extrapolation overshoots below zero for slopes steeper
+    # than 2 per cell, which would flip the harmonic conductivity sign
+    h_pad = jnp.maximum(h_pad, 0.0)
 
     h3_pad = h_pad**3
     eps = 1e-15
 
-    h3_E = (2.0 * h3_pad[1:-1, 2:] * h3_pad[1:-1, 1:-1]) / (
-        h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1] + eps
-    )
-    h3_W = (2.0 * h3_pad[1:-1, 1:-1] * h3_pad[1:-1, :-2]) / (
-        h3_pad[1:-1, 1:-1] + h3_pad[1:-1, :-2] + eps
-    )
-    h3_N = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+    # Face conductivities: E/W along axis 0 (X), N/S along axis 1 (Y) -- ij
+    # convention (X varies along axis 0), harmonic averaging
+    h3_E = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
         h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1] + eps
     )
-    h3_S = (2.0 * h3_pad[1:-1, 1:-1] * h3_pad[:-2, 1:-1]) / (
-        h3_pad[1:-1, 1:-1] + h3_pad[:-2, 1:-1] + eps
+    h3_W = (2.0 * h3_pad[:-2, 1:-1] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[:-2, 1:-1] + h3_pad[1:-1, 1:-1] + eps
+    )
+    h3_N = (2.0 * h3_pad[1:-1, 2:] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1] + eps
+    )
+    h3_S = (2.0 * h3_pad[1:-1, :-2] * h3_pad[1:-1, 1:-1]) / (
+        h3_pad[1:-1, :-2] + h3_pad[1:-1, 1:-1] + eps
     )
 
-    dp_E = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
-    dp_W = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
-    dp_N = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
-    dp_S = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
+    dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
+    dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
+    dp_N = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
+    dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
 
-    flux_E = h3_E * dp_E
-    flux_W = h3_W * dp_W
-    flux_N = h3_N * dp_N
-    flux_S = h3_S * dp_S
-
-    div = (flux_E - flux_W) / dx + (flux_N - flux_S) / dx
+    div = (h3_E * dp_E - h3_W * dp_W) / dx + (h3_N * dp_N - h3_S * dp_S) / dx
     return div
 
 
@@ -73,7 +78,7 @@ def compute_tangential_forces(
     beta_x: float = 0.0,
     beta_y: float = 0.0,
 ):
-    # X-AXIS GRADIENTS (2nd order interior + boundaries)
+    # X-AXIS GRADIENTS (Axis 0 = X, the sliding direction)
     dh_dx = jnp.zeros_like(h)
     dh_dx = dh_dx.at[1:-1, :].set((h[2:, :] - h[:-2, :]) / (2.0 * dx))
     dh_dx = dh_dx.at[0, :].set((-3.0 * h[0, :] + 4.0 * h[1, :] - h[2, :]) / (2.0 * dx))
@@ -88,7 +93,7 @@ def compute_tangential_forces(
         (3.0 * p[-1, :] - 4.0 * p[-2, :] + p[-3, :]) / (2.0 * dx)
     )
 
-    # Y-AXIS GRADIENTS (2nd order interior + boundaries)
+    # Y-AXIS GRADIENTS (Axis 1 = Y)
     dh_dy = jnp.zeros_like(h)
     dh_dy = dh_dy.at[:, 1:-1].set((h[:, 2:] - h[:, :-2]) / (2.0 * dx))
     dh_dy = dh_dy.at[:, 0].set((-3.0 * h[:, 0] + 4.0 * h[:, 1] - h[:, 2]) / (2.0 * dx))

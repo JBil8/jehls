@@ -141,9 +141,11 @@ def test_tangential_force_computation():
     # Shape Drag: Integral of (x^2 * 1.0) dx
     form_expected = ((x_max**3) / 3.0) * L_y
 
-    # Couette Shear: Integral of (beta / (2 + x)) dx
-    # int beta/(2+x) dx = beta * ln(2+x)
-    couette_expected = (beta * (jnp.log(2.0 + x_max) - jnp.log(2.0))) * L_y
+    # Couette Shear: Integral of (beta / (6*stokes*(2 + x))) dx
+    # = (beta / (6*stokes)) * ln(2 + x)
+    couette_expected = (
+        beta / (6.0 * stokes) * (jnp.log(2.0 + x_max) - jnp.log(2.0)) * L_y
+    )
 
     # Poiseuille Shear: Integral of 0.5 * (2 + x) * (2x) dx = Integral (2x + x^2) dx
     # int (2x + x^2) dx = x^2 + x^3 / 3
