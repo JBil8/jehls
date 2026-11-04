@@ -12,31 +12,37 @@ from src.physics.elasticity import (
     compute_deformation,
     precompute_elastic_kernels,
 )
-from src.physics.lubrication import build_conductivity_hierarchy
+from src.physics.lubrication import (
+    build_conductivity_hierarchy,
+    compute_face_conductivities,
+    reynolds_divergence_from_h3,
+)
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
 
 
 @jax.jit
 def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
-    """Computes div(h^3 grad(p)) from cell-centered h^3.
-    Uses second-order central differences with Dirichlet boundary conditions (p=0).
-    Harmonic averaging is used to compute h^3 at the cell faces.
+    """Exact match to reynolds_divergence: harmonic face conductivities and p_ghost = -p_interior."""
+    return reynolds_divergence_from_h3(p, h3, dx)
+
+
+@jax.jit
+def compute_fluid_diagonal(
+    h3: jnp.ndarray, dt: float, dx: float, stokes: float
+) -> jnp.ndarray:
+    """Exact diagonal of -dt * stokes * div(h^3 grad(p)) with p_ghost = -p_interior.
+    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles the face weight.
     """
-    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
-    h3_pad = jnp.pad(h3, 1, mode="edge")
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
+    c = dt * stokes / (dx**2)
 
-    h3_E = (h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1]) / 2.0
-    h3_W = (h3_pad[1:-1, 1:-1] + h3_pad[1:-1, :-2]) / 2.0
-    h3_N = (h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1]) / 2.0
-    h3_S = (h3_pad[1:-1, 1:-1] + h3_pad[:-2, 1:-1]) / 2.0
+    w_E = jnp.ones_like(h3).at[-1, :].set(2.0)
+    w_W = jnp.ones_like(h3).at[0, :].set(2.0)
+    w_N = jnp.ones_like(h3).at[:, -1].set(2.0)
+    w_S = jnp.ones_like(h3).at[:, 0].set(2.0)
 
-    dp_E = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
-    dp_W = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
-    dp_N = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
-    dp_S = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
-
-    return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
+    return c * (w_E * h3_E + w_W * h3_W + w_N * h3_N + w_S * h3_S)
 
 
 @jax.jit
@@ -67,18 +73,16 @@ def jacobi_smooth(
     K_00: float,
     omegas: jnp.ndarray,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using ONLY diagonal elasticity (K_00)."""
-    D = K_00 + dt * stokes * (4.0 * h3) / (dx**2)
+    """Stationary weighted Jacobi smoother using diagonal elasticity (K_00) and exact fluid diagonal."""
+    D = K_00 + compute_fluid_diagonal(h3, dt, dx, stokes)
 
     def body_fun(e_val, omega):
         fluid_div = apply_fluid_operator(e_val, h3, dx)
-        # Approximate dense elasticity using only the cell's self-influence
         A_e = K_00 * e_val - dt * stokes * fluid_div
         e_next = e_val + omega * (r - A_e) / D
         return e_next, None
 
     e_final, _ = jax.lax.scan(body_fun, e, omegas)
-
     return e_final
 
 
@@ -122,27 +126,23 @@ def build_dense_elastic_matrix(
 def build_dense_fluid_matrix(
     h3: jnp.ndarray, dx: float, dt: float, stokes: float
 ) -> jnp.ndarray:
-    """Dense operator -dt*stokes*div(h^3 grad p) via direct stencil scatter.
-
-    5-point stencil with Dirichlet p=0 boundaries (boundary face coefficients
-    fold onto the diagonal); equivalent to the vmap-over-identity assembly.
-    """
+    """Dense operator -dt*stokes*div(h^3 grad p) matching reynolds_divergence exactly."""
     n = h3.shape[0]
-    h3_pad = jnp.pad(h3, 1, mode="edge")
-    h3_E = (h3_pad[1:-1, 2:] + h3_pad[1:-1, 1:-1]) / 2.0
-    h3_W = (h3_pad[1:-1, 1:-1] + h3_pad[1:-1, :-2]) / 2.0
-    h3_N = (h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1]) / 2.0
-    h3_S = (h3_pad[1:-1, 1:-1] + h3_pad[:-2, 1:-1]) / 2.0
-    c = dt * stokes / dx**2
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
+    c = dt * stokes / (dx**2)
+
+    # Diagonal includes the factor of 2 on boundary faces due to p_ghost = -p_interior
+    diag = compute_fluid_diagonal(h3, dt, dx, stokes).ravel()
 
     e = jnp.arange(n * n)
     i, j = e // n, e % n
     A = jnp.zeros((n * n, n * n), dtype=h3.dtype)
-    A = A.at[e, e].add(c * (h3_E + h3_W + h3_N + h3_S).ravel())
-    A = A.at[e, jnp.minimum(e + 1, n * n - 1)].add(-c * h3_E.ravel() * (j < n - 1))
-    A = A.at[e, jnp.maximum(e - 1, 0)].add(-c * h3_W.ravel() * (j > 0))
-    A = A.at[e, jnp.minimum(e + n, n * n - 1)].add(-c * h3_N.ravel() * (i < n - 1))
-    A = A.at[e, jnp.maximum(e - n, 0)].add(-c * h3_S.ravel() * (i > 0))
+    A = A.at[e, e].add(diag)
+    # Axis 0 (i) is X (E = i+1, W = i-1); Axis 1 (j) is Y (N = j+1, S = j-1)
+    A = A.at[e, jnp.minimum(e + n, n * n - 1)].add(-c * h3_E.ravel() * (i < n - 1))
+    A = A.at[e, jnp.maximum(e - n, 0)].add(-c * h3_W.ravel() * (i > 0))
+    A = A.at[e, jnp.minimum(e + 1, n * n - 1)].add(-c * h3_N.ravel() * (j < n - 1))
+    A = A.at[e, jnp.maximum(e - 1, 0)].add(-c * h3_S.ravel() * (j > 0))
     return A
 
 

@@ -19,34 +19,31 @@ def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
 
 
 @jit
-def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarray:
-    # Ghost cells for strict 2nd-order Dirichlet (p=0) boundaries.
-    # To place a p=0 condition strictly at the cell face (dx/2 away from the center),
-    # the ghost cell must mirror the interior cell negatively: p_ghost = -p_center.
-    # The boundary flux gradient is then exact:
-    # (p_center - (-p_center)) / dx = 2*p_center / dx.
-    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
-    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
-    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
-    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
-    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
+def compute_face_conductivities(
+    h3: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+    """Computes harmonic face conductivities (h3_E, h3_W, h3_N, h3_S) from cell-centered h^3.
+    Uses linear extrapolation in h = h3**(1/3) into ghost cells with a 0.5*h_interior floor
+    to preserve both O(dx^2) face accuracy and strict positive-definiteness.
+    Axis 0 = X (E/W), Axis 1 = Y (N/S).
+    """
+    h = jnp.cbrt(jnp.maximum(h3, 0.0))
 
-    # Linear extrapolation for h preserves the slope, avoiding 1st-order flattening
+    # Linear extrapolation for h with 0.5 * h_interior positivity floor
     h_pad = jnp.pad(h, 1, mode="constant")
-    h_pad = h_pad.at[0, 1:-1].set(2.0 * h[0, :] - h[1, :])  # -X ghost
-    h_pad = h_pad.at[-1, 1:-1].set(2.0 * h[-1, :] - h[-2, :])  # +X ghost
-    h_pad = h_pad.at[1:-1, 0].set(2.0 * h[:, 0] - h[:, 1])  # -Y ghost
-    h_pad = h_pad.at[1:-1, -1].set(2.0 * h[:, -1] - h[:, -2])  # +Y ghost
-
-    # Positivity floor: extrapolation overshoots below zero for slopes steeper
-    # than 2 per cell, which would flip the harmonic conductivity sign
-    h_pad = jnp.maximum(h_pad, 0.0)
+    h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
+    h_pad = h_pad.at[-1, 1:-1].set(
+        jnp.maximum(2.0 * h[-1, :] - h[-2, :], 0.5 * h[-1, :])
+    )
+    h_pad = h_pad.at[1:-1, 0].set(jnp.maximum(2.0 * h[:, 0] - h[:, 1], 0.5 * h[:, 0]))
+    h_pad = h_pad.at[1:-1, -1].set(
+        jnp.maximum(2.0 * h[:, -1] - h[:, -2], 0.5 * h[:, -1])
+    )
 
     h3_pad = h_pad**3
     eps = 1e-15
 
-    # Face conductivities: E/W along axis 0 (X), N/S along axis 1 (Y) -- ij
-    # convention (X varies along axis 0), harmonic averaging
+    # Face conductivities: E/W along axis 0 (X), N/S along axis 1 (Y)
     h3_E = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
         h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1] + eps
     )
@@ -59,14 +56,33 @@ def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarra
     h3_S = (2.0 * h3_pad[1:-1, :-2] * h3_pad[1:-1, 1:-1]) / (
         h3_pad[1:-1, :-2] + h3_pad[1:-1, 1:-1] + eps
     )
+    return h3_E, h3_W, h3_N, h3_S
+
+
+@jit
+def reynolds_divergence_from_h3(
+    p: jnp.ndarray, h3: jnp.ndarray, dx: float
+) -> jnp.ndarray:
+    """Computes div(h^3 grad(p)) from cell-centered h^3 with p_ghost = -p_interior."""
+    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
+    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
+    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
+    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
+    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
+
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
 
     dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
     dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
     dp_N = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
     dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
 
-    div = (h3_E * dp_E - h3_W * dp_W) / dx + (h3_N * dp_N - h3_S * dp_S) / dx
-    return div
+    return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
+
+
+@jit
+def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarray:
+    return reynolds_divergence_from_h3(p, h**3, dx)
 
 
 @jit
