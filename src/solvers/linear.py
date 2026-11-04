@@ -16,9 +16,13 @@ from src.physics.lubrication import (
     apply_fluid_operator_from_faces,
     build_conductivity_hierarchy,
     compute_face_conductivities,
+    compute_face_conductivities_from_h,
     reynolds_divergence_from_h3,
 )
-from src.physics.residuals import apply_linear_operator, build_rhs
+from src.physics.residuals import (
+    apply_linear_operator_from_faces,
+    build_rhs,
+)
 from src.solvers.krylov_diagnostics import cg_diagnostic
 
 
@@ -86,7 +90,7 @@ def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
 def jacobi_smooth(
     e: jnp.ndarray,
     r: jnp.ndarray,
-    h3: jnp.ndarray,
+    faces: tuple,
     dt: float,
     dx: float,
     stokes: float,
@@ -96,11 +100,11 @@ def jacobi_smooth(
     """Stationary weighted Jacobi smoother using diagonal elasticity (K_00)
     and the exact fluid diagonal.
 
-    The face conductivities depend only on h3, which is constant across the
-    relaxation scan, so they are hoisted out of the per-sweep body: each sweep
-    then costs only the p-padding + 4 gradient differences.
+    ``faces`` = (h3_E, h3_W, h3_N, h3_S), precomputed once per solve by the
+    caller (they depend only on h3, which is constant across the relaxation
+    scan), so each sweep costs only the p-padding + 4 gradient differences.
     """
-    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
+    h3_E, h3_W, h3_N, h3_S = faces
     D = K_00 + compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
 
     def body_fun(e_val, omega):
@@ -177,7 +181,7 @@ def build_dense_fluid_matrix(
 @jax.named_scope("v_cycle")
 def v_cycle(
     r: jnp.ndarray,
-    h3_hierarchy: tuple,
+    faces_hierarchy: tuple,
     A_cho_mat: jnp.ndarray,  # Expect only the factorized array
     dt: float,
     dx_fine: float,
@@ -187,7 +191,7 @@ def v_cycle(
 ) -> jnp.ndarray:
 
     dx_l = dx_fine * (2**level)
-    h3_l = h3_hierarchy[level]
+    faces_l = faces_hierarchy[level]
     K_00_l = boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
@@ -198,11 +202,11 @@ def v_cycle(
 
     # Pre-smooth
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
+        jnp.zeros_like(r), r, faces_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
     )
 
     # INEXACT but fast residual computation (diagonal elasticity only)
-    fluid_div = apply_fluid_operator(e, h3_l, dx_l)
+    fluid_div = apply_fluid_operator_from_faces(e, *faces_l, dx_l)
     A_e = K_00_l * e - dt * stokes * fluid_div
     res_l = r - A_e
 
@@ -211,7 +215,7 @@ def v_cycle(
 
     e_coarse = v_cycle(
         res_coarse,
-        h3_hierarchy,
+        faces_hierarchy,
         A_cho_mat,
         dt,
         dx_fine,
@@ -223,7 +227,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h3_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
+    e = jacobi_smooth(e, r, faces_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
 
     return e
 
@@ -282,8 +286,15 @@ def solve_pressure(
         )
         dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
 
-    # Per-step data: the conductivity hierarchy must reflect the updated guess
+    # Per-step data: the conductivity hierarchy must reflect the updated guess.
+    # The harmonic face conductivities are computed ONCE per solve for every
+    # level (h_eval is fixed during CG), so neither the matvec nor the
+    # smoother recomputes them per iteration.
     h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
+    faces_fine = compute_face_conductivities_from_h(h_eval)
+    faces_hierarchy = (faces_fine,) + tuple(
+        compute_face_conductivities(h3_l) for h3_l in h3_hierarchy[1:]
+    )
     h3_coarsest = h3_hierarchy[-1]
     dx_coarsest = dx * (2 ** (max_levels - 1))
 
@@ -295,12 +306,12 @@ def solve_pressure(
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
-        return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
+        return apply_linear_operator_from_faces(p, k_fft, dt, dx, stokes, *faces_fine)
 
     def M_op(x):
         return v_cycle(
             x,
-            h3_hierarchy,
+            faces_hierarchy,
             A_cho_mat,  # Pass only the array
             dt,
             dx,

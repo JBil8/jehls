@@ -19,19 +19,16 @@ def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
 
 
 @jit
-def compute_face_conductivities(
-    h3: jnp.ndarray,
+def compute_face_conductivities_from_h(
+    h: jnp.ndarray,
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Computes harmonic face conductivities (h3_E, h3_W, h3_N, h3_S)
-    from cell-centered h^3.
-    Uses linear extrapolation in h = h3**(1/3) into ghost cells with
-    a 0.5*h_interior floor to preserve both O(dx^2) face accuracy and
-    strict positive-definiteness.
+    from the cell-centered gap h (no cbrt round-trip -- use on the hot path
+    where h is native, e.g. the CG matvec).
+    Linear extrapolation in h into ghost cells with a 0.5*h_interior floor
+    preserves O(dx^2) face accuracy and strict positive-definiteness.
     Axis 0 = X (E/W), Axis 1 = Y (N/S).
     """
-    h = jnp.cbrt(jnp.maximum(h3, 0.0))
-
-    # Linear extrapolation for h with 0.5 * h_interior positivity floor
     h_pad = jnp.pad(h, 1, mode="constant")
     h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
     h_pad = h_pad.at[-1, 1:-1].set(
@@ -45,7 +42,6 @@ def compute_face_conductivities(
     h3_pad = h_pad**3
     eps = 1e-15
 
-    # Face conductivities: E/W along axis 0 (X), N/S along axis 1 (Y)
     h3_E = (2.0 * h3_pad[2:, 1:-1] * h3_pad[1:-1, 1:-1]) / (
         h3_pad[2:, 1:-1] + h3_pad[1:-1, 1:-1] + eps
     )
@@ -59,6 +55,17 @@ def compute_face_conductivities(
         h3_pad[1:-1, :-2] + h3_pad[1:-1, 1:-1] + eps
     )
     return h3_E, h3_W, h3_N, h3_S
+
+
+@jit
+def compute_face_conductivities(
+    h3: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+    """h^3-input variant of compute_face_conductivities_from_h: re-derives
+    h = cbrt(h3) for callers holding conductivity only (e.g. hierarchy levels).
+    The cbrt makes this variant unfit for per-iteration hot paths.
+    """
+    return compute_face_conductivities_from_h(jnp.cbrt(jnp.maximum(h3, 0.0)))
 
 
 @jit
@@ -101,7 +108,16 @@ def reynolds_divergence_from_h3(
 
 @jit
 def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarray:
-    return reynolds_divergence_from_h3(p, h**3, dx)
+    return reynolds_divergence_from_h(p, h, dx)
+
+
+@jit
+def reynolds_divergence_from_h(
+    p: jnp.ndarray, h: jnp.ndarray, dx: float
+) -> jnp.ndarray:
+    """div(h^3 grad(p)) from the cell-centered gap h (no cbrt round-trip)."""
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities_from_h(h)
+    return apply_fluid_operator_from_faces(p, h3_E, h3_W, h3_N, h3_S, dx)
 
 
 @jit
