@@ -119,10 +119,10 @@ def main():
         # Annotate step boundaries in the TensorBoard timeline
         with jax.profiler.StepTraceAnnotation("chunk", step_num=chunk_idx):
             state, history = chunk_step_fn(state, *step_tail)
-
-            if is_profiling_chunk:
-                # Force CPU-GPU sync to frame the step duration in the profiler
-                jax.block_until_ready(state)
+            # Sync before the I/O timer: async dispatch would otherwise hide
+            # the wait-for-compute inside the first np.asarray of the history
+            # and pollute the solver-vs-I/O attribution
+            jax.block_until_ready(state)
 
         t_io = time.perf_counter()
         recorder.record_scalars(history)
@@ -148,6 +148,10 @@ def main():
                 f"restitution coefficient: {restitution_coefficient:.3f}"
             )
             break
+
+    t_io = time.perf_counter()
+    recorder.finalize()
+    io_time += time.perf_counter() - t_io
 
     total_time = time.perf_counter() - t0
     print(
