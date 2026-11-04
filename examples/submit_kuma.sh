@@ -55,6 +55,6 @@ uv run python main.py \
     --max_iter 100 \
     --mass 1.570796 \
     --tolerance 1e-7 \
-    --base_dir $SCRATCH_DIR/results > run.out 2> run.err 
+    --base_dir $SCRATCH_DIR/results
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \

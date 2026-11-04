@@ -23,6 +23,7 @@ mlruns/
 mlflow.db
 .profiling/
 benchmarks/*.out
+benchmarks/old_explicit/solve/
 
 # AI
 AGENTS.md

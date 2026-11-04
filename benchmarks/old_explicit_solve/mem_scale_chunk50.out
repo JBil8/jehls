@@ -1,0 +1,94 @@
+case | N | Peak VRAM (MiB)
+---------------------------------
+impact_fwd | 128 | 1215
+impact_fwd | 256 | 1243
+impact_fwd | 512 | 1247
+impact_fwd | 1024 | 1475
+impact_fwd | 2048 | 3109
+impact_fwd | 4096 | 9637
+impact_fwd | 8192 | 35827
+tribo_pc_fwd | 128 | 1225
+tribo_pc_fwd | 256 | 1249
+tribo_pc_fwd | 512 | 1251
+tribo_pc_fwd | 1024 | 1483
+tribo_pc_fwd | 2048 | 3119
+tribo_pc_fwd | 4096 | 9651
+tribo_pc_fwd | 8192 | 35883
+opt_impact | 128 | 1185
+opt_impact | 256 | 1239
+opt_impact | 512 | 1731
+opt_impact | 1024 | 5445
+opt_impact | 2048 | 10763
+mem_ad_impact_fwd | 128 | 1183
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     66.4    |      0.0      |      0.0     | (post-compile)
+     fwd |     66.4    |      0.0      |      0.0     |    193.0 | loss=0.000000 finite=True
+mem_ad_impact_fwd | 256 | 1173
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     67.5    |      0.0      |      0.0     | (post-compile)
+     fwd |     67.5    |      0.0      |      0.0     |    198.0 | loss=0.000000 finite=True
+mem_ad_impact_fwd | 512 | 1207
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     72.0    |      0.0      |      0.0     | (post-compile)
+     fwd |     72.0    |      0.0      |      0.0     |    216.0 | loss=0.000000 finite=True
+mem_ad_impact_fwd | 1024 | 1565
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |    154.8    |      0.0      |      0.0     | (post-compile)
+     fwd |    154.8    |      0.0      |      0.0     |    416.0 | loss=0.000000 finite=True
+mem_ad_impact_fwd | 2048 | 3461
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |    570.9    |      0.0      |      0.0     | (post-compile)
+     fwd |    570.9    |      0.0      |      0.0     |   1210.9 | loss=0.000000 finite=True
+mem_ad_impact_grad | 128 | 1185
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_impact_grad | 256 | 1239
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_impact_grad | 512 | 1731
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_impact_grad | 1024 | 5445
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_impact_grad | 2048 | 10763
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_impact_fwd | 8192 | 42013
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |   9131.4    |      0.0      |      0.0     | (post-compile)
+     fwd |   9131.4    |      0.0      |      0.0     |  17324.0 | loss=0.000000 finite=True
+mem_ad_impact_fwd | 16384 | CRASH (Likely OOM)
+    E1007 14:25:53.098871 3985867 numa_hwloc.cc:121] Call to hwloc_set_cpubind() failed: Invalid argument [22]
+    E1007 14:25:53.099064 3985868 numa_hwloc.cc:121] Call to hwloc_set_cpubind() failed: Invalid argument [22]
+    E1007 14:25:53.099101 3985869 numa_hwloc.cc:121] Call to hwloc_set_cpubind() failed: Invalid argument [22]
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+    ------------------------------------------------------------------
+    /home/bilotto/jax_ehl_3d/.venv/lib/python3.12/site-packages/jax/_src/interpreters/mlir.py:1194: UserWarning: A large amount of constants were captured during lowering (15.03GB total). If this is intentional, disable this warning by setting JAX_CAPTURED_CONSTANTS_WARN_BYTES=-1. To obtain a report of where these constants were encountered, set JAX_CAPTURED_CONSTANTS_REPORT_FRAMES=-1.
+      warnings.warn(message)
+mem_ad_tribo_fwd | 128 | 1203
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     66.4    |      0.0      |      0.0     | (post-compile)
+     fwd |     66.4    |      0.0      |      0.0     |    193.0 | loss=0.000000 finite=True
+mem_ad_tribo_fwd | 256 | 1185
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     67.6    |      0.0      |      0.0     | (post-compile)
+     fwd |     67.6    |      0.0      |      0.0     |    198.0 | loss=0.000000 finite=True
+mem_ad_tribo_fwd | 512 | 1239
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |     73.4    |      0.0      |      0.0     | (post-compile)
+     fwd |     73.4    |      0.0      |      0.0     |    216.0 | loss=0.000000 finite=True
+mem_ad_tribo_fwd | 1024 | 1673
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |    237.4    |      0.0      |      0.0     | (post-compile)
+     fwd |    237.4    |      0.0      |      0.0     |    416.0 | loss=0.000000 finite=True
+mem_ad_tribo_fwd | 2048 | 3859
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+     fwd |    869.4    |      0.0      |      0.0     | (post-compile)
+     fwd |    869.4    |      0.0      |      0.0     |   1408.0 | loss=0.000000 finite=True
+mem_ad_tribo_grad | 128 | 1223
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_tribo_grad | 256 | 1381
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_tribo_grad | 512 | 1743
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_tribo_grad | 1024 | 5471
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+mem_ad_tribo_grad | 2048 | 10779
+    part | XLA temp (MiB) | XLA args (MiB) | XLA out (MiB) | dev peak (MiB)
+slurmstepd: error: Detected 1 oom_kill event in StepId=4516019.batch. Some of the step tasks have been OOM Killed.

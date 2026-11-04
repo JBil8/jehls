@@ -1,0 +1,22 @@
+case | N | Peak VRAM (MiB)
+---------------------------------
+impact_fwd | 128 | 1215
+impact_fwd | 256 | 1243
+impact_fwd | 512 | 1247
+impact_fwd | 1024 | 1475
+impact_fwd | 2048 | 3109
+impact_fwd | 4096 | 9637
+impact_fwd | 8192 | 35827
+impact_fwd | 16384 | 140580
+tribo_pc_fwd | 128 | 1225
+tribo_pc_fwd | 256 | 1249
+tribo_pc_fwd | 512 | 1251
+tribo_pc_fwd | 1024 | 1483
+tribo_pc_fwd | 2048 | 3119
+tribo_pc_fwd | 4096 | 9651
+tribo_pc_fwd | 8192 | 35883
+opt_impact | 128 | 1185
+opt_impact | 256 | 1241
+opt_impact | 512 | 1475
+opt_impact | 1024 | 2629
+opt_impact | 2048 | 6667
