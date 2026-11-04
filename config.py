@@ -122,6 +122,7 @@ class PatternConfig:
         "seed",
         "use_cavitation",
         "count_iterations",
+        "batch_solves",
     )
 )
 @dataclass(frozen=True, eq=False)
@@ -138,3 +139,4 @@ class SimulationConfig:
     seed: int = 42
     use_cavitation: bool = False  # cavitation flag
     count_iterations: bool = False  # per-solve CG diagnostics (unhashed, fwd-only)
+    batch_solves: bool = False  # vmap the two CG solves (performance-only, unhashed)

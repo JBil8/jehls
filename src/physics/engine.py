@@ -73,6 +73,7 @@ def make_chunk_step(
                 dense_elastic_matrix=dense_elastic_matrix,
                 pV_guess=state.p_sq,
                 count_iterations=sim_cfg.count_iterations,
+                batch_solves=sim_cfg.batch_solves,
             )
 
             # =================================================================

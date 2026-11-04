@@ -212,7 +212,13 @@ def v_cycle(
 @jax.named_scope("solve_pressure")
 @partial(
     jax.jit,
-    static_argnames=["maxiter", "grid_cfg", "use_cavitation", "count_iterations"],
+    static_argnames=[
+        "maxiter",
+        "grid_cfg",
+        "use_cavitation",
+        "count_iterations",
+        "batch_solves",
+    ],
 )
 def solve_pressure(
     p_guess: jnp.ndarray,
@@ -233,6 +239,7 @@ def solve_pressure(
     dense_elastic_matrix: jnp.ndarray | None = None,
     pV_guess: jnp.ndarray | None = None,
     count_iterations: bool = False,
+    batch_solves: bool = False,
 ):
 
     if (
@@ -303,7 +310,31 @@ def solve_pressure(
         # bV isolates the unit squeeze mode (-dt * 1)
         bV = -dt * jnp.ones_like(h_old)
 
-        if count_iterations:
+        if batch_solves:
+            # Both lanes share the operator and preconditioner; vmap keeps
+            # per-lane CG semantics (each lane's tolerance is relative to its
+            # own RHS) and preserves stock cg's implicit-diff VJP. The batched
+            # while_loop freezes converged lanes (carry and counter), so
+            # per-lane iteration counts are preserved exactly under
+            # count_iterations and the early-converged lane's solution only
+            # jitters in place within tolerance.
+            def solve_lane(b_i, x0_i):
+                if count_iterations:
+                    x_i, info = cg_diagnostic(
+                        A_op, b_i, x0=x0_i, tol=tol, maxiter=maxiter, M=M_op
+                    )
+                    return x_i, info["iterations"], info["converged"]
+                x_i, _ = cg(A_op, b_i, x0=x0_i, tol=tol, maxiter=maxiter, M=M_op)
+                return x_i, jnp.asarray(-1.0), jnp.asarray(-1.0)
+
+            sol = jax.vmap(solve_lane)(jnp.stack([b0, bV]), jnp.stack([p0_x0, pV_x0]))
+            p0, pV = sol[0][0], sol[0][1]
+            n_iters = (sol[1][0], sol[1][1])
+            if count_iterations:
+                converged = sol[2][0] & sol[2][1]
+            else:
+                converged = jnp.asarray(-1.0)
+        elif count_iterations:
             # cg_diagnostic replicates stock cg's arithmetic exactly (plus an
             # iteration counter) but lacks the implicit-diff VJP, so it must
             # only be enabled for forward/benchmark runs

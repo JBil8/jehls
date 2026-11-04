@@ -185,6 +185,7 @@ def run_initialization_phase(
             use_cavitation=sim_cfg.use_cavitation,
             dense_elastic_matrix=dense_elastic_matrix,
             count_iterations=sim_cfg.count_iterations,
+            batch_solves=sim_cfg.batch_solves,
         )
 
         w_new = compute_deformation(p_new, k_fft)

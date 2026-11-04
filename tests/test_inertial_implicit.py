@@ -146,3 +146,97 @@ def test_iteration_diagnostics():
     assert int(n_iter[0]) >= 1
     assert int(n_iter[1]) >= 1
     assert int(conv) == 1
+
+
+def test_batched_solves_match_sequential():
+    """vmap-over-cg batching must reproduce the sequential two-solve within CG tol."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        mass=0.7,
+        target_load=0.05,
+        beta_sliding=0.0,
+    )
+    grid_cfg = GridConfig(N=N, L=L)
+
+    # Warm-started pV so the production path (stored p_sq) is exercised
+    p_sq_prev = -0.01 * jnp.ones_like(h_old)
+    args = (
+        jnp.zeros_like(h_old),  # p_guess
+        w_old,
+        h_old,
+        h_old,  # h_eval: explicit conductivity
+        -0.3,  # v_guess
+        k_fft,
+        DT,
+        dx,
+        cfg.stokes,
+        cfg.target_load,
+        cfg,
+        grid_cfg,
+    )
+
+    p_seq, v_seq, _, p_sq_seq, _, _ = solve_pressure(*args, pV_guess=p_sq_prev)
+    p_bat, v_bat, _, p_sq_bat, _, _ = solve_pressure(
+        *args, pV_guess=p_sq_prev, batch_solves=True
+    )
+
+    # The early-converged lane jitters in place within tolerance, so the
+    # solutions agree to CG precision, not bitwise
+    npt.assert_allclose(float(v_bat), float(v_seq), rtol=1e-4, atol=1e-8)
+    npt.assert_allclose(p_bat, p_seq, rtol=1e-4, atol=1e-8)
+    npt.assert_allclose(p_sq_bat, p_sq_seq, rtol=1e-4, atol=1e-8)
+
+
+def test_batched_diagnostics_preserve_per_lane_counts():
+    """The batched while_loop freezes converged lanes (carry and counter), so
+    per-lane iteration counts match the sequential solves exactly even when
+    the lanes converge at different iterations."""
+    h_old, w_old, k_fft, dx = _squeeze_setup()
+
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL,
+        stokes=100.0,
+        mass=0.7,
+        target_load=0.05,
+        beta_sliding=0.0,
+    )
+    grid_cfg = GridConfig(N=N, L=L)
+    args = (
+        jnp.zeros_like(h_old),  # p_guess
+        w_old,
+        h_old,
+        h_old,  # h_eval: explicit conductivity
+        -0.3,  # v_guess
+        k_fft,
+        DT,
+        dx,
+        cfg.stokes,
+        cfg.target_load,
+        cfg,
+        grid_cfg,
+    )
+
+    # Stage 1: recover the squeeze solution as a high-quality warm start for
+    # the pV lane only, so stage 2 produces strongly asymmetric lane counts
+    _, _, _, p_sq1, _, _ = solve_pressure(*args, count_iterations=True)
+
+    p_ref, v_ref, _, p_sq_ref, n_seq, _ = solve_pressure(
+        *args, pV_guess=p_sq1, count_iterations=True
+    )
+    p_bat, v_bat, _, p_sq_bat, n_bat, _ = solve_pressure(
+        *args, pV_guess=p_sq1, count_iterations=True, batch_solves=True
+    )
+
+    # The asymmetry must materialize (pV exits immediately on the exact guess)
+    assert int(n_seq[0]) != int(n_seq[1])
+
+    # Solutions equivalent within CG tolerance
+    npt.assert_allclose(p_bat, p_ref, rtol=1e-4, atol=1e-8)
+    npt.assert_allclose(float(v_bat), float(v_ref), rtol=1e-4, atol=1e-8)
+    npt.assert_allclose(p_sq_bat, p_sq_ref, rtol=1e-4, atol=1e-8)
+
+    # Per-lane counts preserved exactly under batching (not the loop maximum)
+    assert [int(v) for v in n_bat] == [int(n_seq[0]), int(n_seq[1])]
