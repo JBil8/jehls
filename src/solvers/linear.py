@@ -13,6 +13,7 @@ from src.physics.elasticity import (
     precompute_elastic_kernels,
 )
 from src.physics.lubrication import (
+    apply_fluid_operator_from_faces,
     build_conductivity_hierarchy,
     compute_face_conductivities,
     reynolds_divergence_from_h3,
@@ -23,8 +24,33 @@ from src.solvers.krylov_diagnostics import cg_diagnostic
 
 @jax.jit
 def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
-    """Exact match to reynolds_divergence: harmonic face conductivities and p_ghost = -p_interior."""
+    """Exact match to reynolds_divergence: harmonic face conductivities
+    and p_ghost = -p_interior."""
     return reynolds_divergence_from_h3(p, h3, dx)
+
+
+@jax.jit
+def compute_fluid_diagonal_from_faces(
+    h3_E: jnp.ndarray,
+    h3_W: jnp.ndarray,
+    h3_N: jnp.ndarray,
+    h3_S: jnp.ndarray,
+    dt: float,
+    dx: float,
+    stokes: float,
+) -> jnp.ndarray:
+    """Exact diagonal of -dt * stokes * div(h^3 grad(p)) from precomputed faces.
+    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles
+    the face weight.
+    """
+    c = dt * stokes / (dx**2)
+
+    w_E = jnp.ones_like(h3_E).at[-1, :].set(2.0)
+    w_W = jnp.ones_like(h3_W).at[0, :].set(2.0)
+    w_N = jnp.ones_like(h3_N).at[:, -1].set(2.0)
+    w_S = jnp.ones_like(h3_S).at[:, 0].set(2.0)
+
+    return c * (w_E * h3_E + w_W * h3_W + w_N * h3_N + w_S * h3_S)
 
 
 @jax.jit
@@ -32,17 +58,11 @@ def compute_fluid_diagonal(
     h3: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
     """Exact diagonal of -dt * stokes * div(h^3 grad(p)) with p_ghost = -p_interior.
-    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles the face weight.
+    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles
+    the face weight.
     """
     h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
-    c = dt * stokes / (dx**2)
-
-    w_E = jnp.ones_like(h3).at[-1, :].set(2.0)
-    w_W = jnp.ones_like(h3).at[0, :].set(2.0)
-    w_N = jnp.ones_like(h3).at[:, -1].set(2.0)
-    w_S = jnp.ones_like(h3).at[:, 0].set(2.0)
-
-    return c * (w_E * h3_E + w_W * h3_W + w_N * h3_N + w_S * h3_S)
+    return compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
 
 
 @jax.jit
@@ -73,11 +93,18 @@ def jacobi_smooth(
     K_00: float,
     omegas: jnp.ndarray,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using diagonal elasticity (K_00) and exact fluid diagonal."""
-    D = K_00 + compute_fluid_diagonal(h3, dt, dx, stokes)
+    """Stationary weighted Jacobi smoother using diagonal elasticity (K_00)
+    and the exact fluid diagonal.
+
+    The face conductivities depend only on h3, which is constant across the
+    relaxation scan, so they are hoisted out of the per-sweep body: each sweep
+    then costs only the p-padding + 4 gradient differences.
+    """
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
+    D = K_00 + compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
 
     def body_fun(e_val, omega):
-        fluid_div = apply_fluid_operator(e_val, h3, dx)
+        fluid_div = apply_fluid_operator_from_faces(e_val, h3_E, h3_W, h3_N, h3_S, dx)
         A_e = K_00 * e_val - dt * stokes * fluid_div
         e_next = e_val + omega * (r - A_e) / D
         return e_next, None
@@ -126,7 +153,8 @@ def build_dense_elastic_matrix(
 def build_dense_fluid_matrix(
     h3: jnp.ndarray, dx: float, dt: float, stokes: float
 ) -> jnp.ndarray:
-    """Dense operator -dt*stokes*div(h^3 grad p) matching reynolds_divergence exactly."""
+    """Dense operator -dt*stokes*div(h^3 grad p) matching
+    reynolds_divergence exactly."""
     n = h3.shape[0]
     h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
     c = dt * stokes / (dx**2)

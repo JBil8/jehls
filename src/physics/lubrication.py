@@ -22,9 +22,11 @@ def compute_couette_term(h: jnp.ndarray, dx: float, beta: float) -> jnp.ndarray:
 def compute_face_conductivities(
     h3: jnp.ndarray,
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """Computes harmonic face conductivities (h3_E, h3_W, h3_N, h3_S) from cell-centered h^3.
-    Uses linear extrapolation in h = h3**(1/3) into ghost cells with a 0.5*h_interior floor
-    to preserve both O(dx^2) face accuracy and strict positive-definiteness.
+    """Computes harmonic face conductivities (h3_E, h3_W, h3_N, h3_S)
+    from cell-centered h^3.
+    Uses linear extrapolation in h = h3**(1/3) into ghost cells with
+    a 0.5*h_interior floor to preserve both O(dx^2) face accuracy and
+    strict positive-definiteness.
     Axis 0 = X (E/W), Axis 1 = Y (N/S).
     """
     h = jnp.cbrt(jnp.maximum(h3, 0.0))
@@ -60,17 +62,25 @@ def compute_face_conductivities(
 
 
 @jit
-def reynolds_divergence_from_h3(
-    p: jnp.ndarray, h3: jnp.ndarray, dx: float
+def apply_fluid_operator_from_faces(
+    p: jnp.ndarray,
+    h3_E: jnp.ndarray,
+    h3_W: jnp.ndarray,
+    h3_N: jnp.ndarray,
+    h3_S: jnp.ndarray,
+    dx: float,
 ) -> jnp.ndarray:
-    """Computes div(h^3 grad(p)) from cell-centered h^3 with p_ghost = -p_interior."""
+    """div(h^3 grad(p)) from precomputed harmonic face conductivities.
+
+    Same discretization as reynolds_divergence_from_h3 (p_ghost = -p_interior);
+    takes the face conductivities as input so iterative callers can hoist them
+    out of their sweeps when h3 is fixed.
+    """
     p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
     p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
     p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
     p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
     p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
-
-    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
 
     dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
     dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
@@ -78,6 +88,15 @@ def reynolds_divergence_from_h3(
     dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
 
     return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
+
+
+@jit
+def reynolds_divergence_from_h3(
+    p: jnp.ndarray, h3: jnp.ndarray, dx: float
+) -> jnp.ndarray:
+    """Computes div(h^3 grad(p)) from cell-centered h^3 with p_ghost = -p_interior."""
+    h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
+    return apply_fluid_operator_from_faces(p, h3_E, h3_W, h3_N, h3_S, dx)
 
 
 @jit
