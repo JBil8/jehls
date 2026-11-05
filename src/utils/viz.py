@@ -3,6 +3,7 @@ import sys
 
 import h5py
 import jax
+import jax.numpy as jnp
 import matplotlib.colors as mpcolors
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,13 +13,14 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-from config import PatternConfig, ShapeConfig
-from src.physics.shapes import (
-    apply_fractal_roughness,
-    compute_dynamic_shape,
-    generate_base_shape,
+from src.physics.elasticity import (
+    compute_deformation,
+    elastic_green_space,
+    precompute_elastic_kernels,
 )
-from src.utils.cli import build_config, get_parser, setup_run_env
+from src.utils.cli import get_parser, setup_run_env
+
+jax.config.update("jax_enable_x64", True)
 
 
 def build_grid_scalar_indices(args, n_scalars: int, n_grids: int) -> list[int]:
@@ -56,21 +58,26 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         D = f["D"][:]
         t = f["time"][:]
         residual = f["residual"][:]
-        x_shift = f["x_shift"][:]
         Fx = f["Fx"][:]
         Fy = f["Fy"][:]
 
         p_snapshots = f["p_snapshots"][:]
         h_snapshots = f["h_snapshots"][:]
 
-    shape_cfg = build_config(args, ShapeConfig)
-    pattern_cfg = build_config(args, PatternConfig)
-
-    X, Y = np.meshgrid(x, x, indexing="ij")
-    base_shape = generate_base_shape(X, Y, shape_cfg)
-    base_shape = apply_fractal_roughness(
-        base_shape, X, Y, shape_cfg, jax.random.PRNGKey(args.seed)
-    )
+    # Elastic deformation is computed from the stored pressure via the
+    # Boussinesq operator -- exactly what the engine evaluates -- instead of
+    # the subtractive h - shape - D reconstruction, which silently leaves a
+    # roughness residue whenever the regenerated topography does not match
+    # the run bit-for-bit (seed is unhashed; roughness code drift; legacy runs).
+    n = len(x)
+    dx = x[1] - x[0]
+    if n <= 4096:
+        k_fft = precompute_elastic_kernels(n, dx)
+    else:
+        # Float64 padded FFTs would need ~25 GB at N=16384; build the kernel
+        # once and downcast (complex64) for plotting-grade precision.
+        k_fft = jnp.fft.rfft2(elastic_green_space(n, dx).astype(jnp.float32))
+    p_dtype = jnp.float32 if k_fft.dtype == jnp.complex64 else jnp.float64
 
     n_scalars = len(t)
     n_grids = len(p_snapshots)
@@ -129,15 +136,10 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         # Map grid index back to scalar index to get the correct timestamp
         idx_scalar = grid_scalar_indices[idx_grid]
 
-        current_x_shift = x_shift[idx_scalar]
-
-        rigid_shape = compute_dynamic_shape(
-            X, Y, base_shape, current_x_shift, pattern_cfg
+        w = compute_deformation(
+            np.asarray(p_snapshots[idx_grid]).astype(p_dtype), k_fft
         )
-
-        deformation = (
-            h_snapshots[idx_grid, :, mid] - rigid_shape[:, mid] - D[idx_scalar]
-        )
+        deformation = np.asarray(w)[:, mid]
 
         axs2[0].plot(
             x, h_snapshots[idx_grid, :, mid], color=c, label=f"t={t[idx_scalar]:.2f}"
@@ -147,11 +149,10 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         axs2[2].plot(x, deformation, color=c)
 
     axs2[0].set_ylabel("Film Thickness ($h$)")
-    axs2[0].grid(True)
     axs2[0].legend(loc="upper right", bbox_to_anchor=(1.25, 1.0), fontsize="small")
 
     axs2[1].set_ylabel("Fluid Pressure ($p$)")
-    axs2[1].grid(True)
+    axs2[2].set_ylabel("Elastic Deformation ($w$)")
 
     # axs2[0].set_xlim([-1.5, 1.5])
     if mode != "adhesion" and mode != "leidenfrost":
@@ -194,7 +195,11 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     idx_grid = int(np.argmin(np.abs(np.asarray(grid_scalar_indices) - idx_scalar)))
     idx_scalar = grid_scalar_indices[idx_grid]
     print(f"Selected t={t[idx_scalar]:.3f} (grid {idx_grid}) for 2D visualization.")
-    fig3, axs3 = plt.subplots(1, 3, figsize=(18, 5))
+    # Shared y axis (identical spatial extent) with no horizontal gaps; the
+    # per-panel colorbars stay because the three fields use different norms
+    fig3, axs3 = plt.subplots(
+        1, 3, figsize=(18, 5), sharey=True, gridspec_kw={"wspace": 0.0}
+    )
     extent = [-L / 2, L / 2, -L / 2, L / 2]
 
     p_snap = p_snapshots[idx_grid]
@@ -204,7 +209,6 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     h_plot = h_snap.T
 
     # Compute numerical gradients
-    dx = x[1] - x[0]
     dp_dx, dp_dy = np.gradient(p_plot, dx, dx)
 
     # Compute flux vectors (sliding is in the x-direction)
@@ -265,6 +269,10 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     axs3[2].set_xlim([-L / 3, L / 3])
     axs3[2].set_ylim([-L / 3, L / 3])
     fig3.colorbar(im3, ax=axs3[2], fraction=0.046, pad=0.04)
+
+    # Shared y axis: tick labels only on the leftmost panel
+    axs3[1].tick_params(labelleft=False)
+    axs3[2].tick_params(labelleft=False)
 
     fig3.suptitle(f"2D Fields at {title_str} (t = {t[idx_scalar]:.3f})")
     plt.tight_layout()

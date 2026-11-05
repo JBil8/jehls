@@ -13,13 +13,11 @@ def boussinesq_cell_k0(dx: float) -> float:
     return (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
 
-@partial(jit, static_argnums=(0,))
-def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
-    """
-    Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
-    Uses the love solution for the Green's function, with the central cell value
-    replaced by the analytical integral over the cell.
-    """
+def elastic_green_space(N: int, dx: float) -> jnp.ndarray:
+    """Real-space Love cell-integral Green's function on the (2N, 2N) padded
+    grid, WITHOUT the 2/pi^2 prefactor (applied downstream in
+    compute_deformation). Origin at index [0, 0]; negative offsets wrap to
+    [2N - i, 2N - j]."""
     n_pad = 2 * N
 
     # Create wrap-around coordinates for the FFT
@@ -34,15 +32,22 @@ def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
         return x_val * jnp.log(y_val + R) + y_val * jnp.log(x_val + R)
 
     # Exact analytical integral over each finite volume cell
-    k_spatial = (
+    return (
         f_love(X + a, Y + a)
         - f_love(X - a, Y + a)
         - f_love(X + a, Y - a)
         + f_love(X - a, Y - a)
     )
 
-    # Compute and store the real FFT
-    return jnp.fft.rfft2(k_spatial)
+
+@partial(jit, static_argnums=(0,))
+def precompute_elastic_kernels(N: int, dx: float) -> jnp.ndarray:
+    """
+    Computes the 2D FFT kernel for Boussinesq elasticity on a 2N x 2N padded grid.
+    Uses the love solution for the Green's function, with the central cell value
+    replaced by the analytical integral over the cell.
+    """
+    return jnp.fft.rfft2(elastic_green_space(N, dx))
 
 
 @named_scope("compute_deformation")

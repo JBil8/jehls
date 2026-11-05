@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=ehl_viz
-#SBATCH --partition=mig24gb        # Switch to CPU partition
+#SBATCH --partition=mig24gb   
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=2
-#SBATCH --mem=10G
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --time=00:10:00
 #SBATCH --output=logs/viz_%j.out
@@ -26,20 +26,23 @@ export PYTHONUNBUFFERED="1"
 
 SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # Execute Visualization Script
-# Adjust arguments to match your actual input file path and output requirements
+# The hashed args (scenario, scheme, stokes, shape, dt, L, N, n, roughness)
+# must match the simulation run exactly to resolve its run dir; chunk_size
+# and grid_save_interval must match for the snapshot->scalar time mapping.
 uv run python src/utils/viz.py \
     --scenario impact \
     --scheme inertial \
     --stokes 1000.0 \
     --shape_type axisymmetric \
     --aspect_ratio 1.0 \
-    --dt 0.0005 \
+    --dt 0.001 \
     --L 4.0 \
-    --N 512 \
+    --N 1024 \
     --n 4.0 \
-    --NT_ini 200 \
-    --NT_total 10000 \
-    --chunk_size 10 \
-    --max_iter 50 \
-    --tolerance 1e-6 \
+    --NT_ini 100 \
+    --NT_total 5000 \
+    --chunk_size 50 \
+    --max_iter 100 \
+    --mass 1.570796 \
+    --tolerance 1e-7 \
     --base_dir $SCRATCH_DIR/results > logs/viz.log 2>&1

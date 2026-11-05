@@ -74,6 +74,10 @@ class StateRecorder:
                     continue
                 for k, v in asdict(cfg).items():
                     val = v.value if isinstance(v, Enum) else v
+                    if val is None:
+                        # h5py cannot store None (object dtype); a None config
+                        # value means "unspecified -> adaptive default"
+                        continue
                     f.attrs[f"{prefix}_{k}"] = val
 
             f.attrs["mode"] = phys_cfg.scheme.value
