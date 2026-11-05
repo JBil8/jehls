@@ -246,7 +246,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         extent=extent,
         origin="lower",
         cmap="plasma",
-        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=1),
     )
 
     # # Generate spatial grid for quiver

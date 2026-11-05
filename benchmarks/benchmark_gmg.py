@@ -1,3 +1,28 @@
+"""GMG conditioning benchmark: cold two-lane INERTIAL solve (production split).
+
+Measures the geometric-multigrid preconditioner on the *production* pressure
+split: b0 = w_old (elastic memory from a Hertz-like load) and bV = -dt*1
+(unit squeeze), solved by two cg_diagnostic calls sharing one operator and
+one M_op, then superposed with the INERTIAL velocity update -- the same
+structure as solve_pressure's INERTIAL branch, minus warm starts (no time
+history exists for a static state).
+
+Two gap states per grid size:
+    smooth : 0.05 + 0.5*r^2 (legacy arm; fluid-dominated, comparable to the
+             historical gmg_scaling_benchmark CSVs)
+    deep   : parabolic pocket h_min=1e-4, h_edge=1e-3, radius L/5 -- the whole
+             contact is elasticity-dominated (D_f/K_00 <= ~1e-5) at every
+             benchmarked N, and harsher as N grows (h* ~ dx).
+The resolved crossover h* = (K_00*dx^2/(dt*stokes))^(1/3) is recorded per row.
+
+Preconditioner variants: unconditioned baseline, GMG with the legacy exact
+diagonal (k00_weight=1.0), and -- on the deep arm only -- GMG with the
+adaptive elastic weight (adaptive_elastic_weight(N)) so the benchmark
+quantifies whether the smoother knob pays where it matters. The weight is a
+traced scalar: the GMG and GMG+adaptive arms share one compiled program.
+"""
+
+import argparse
 import csv
 import os
 import sys
@@ -11,11 +36,16 @@ import jax.numpy as jnp
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.physics.elasticity import precompute_elastic_kernels
+from src.physics.elasticity import (
+    boussinesq_cell_k0,
+    compute_deformation,
+    precompute_elastic_kernels,
+)
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import (
+    adaptive_elastic_weight,
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     get_multigrid_levels,
@@ -25,12 +55,50 @@ from src.solvers.linear import (
 jax.config.update("jax_enable_x64", True)
 
 
+def make_grid(N: int, L: float):
+    dx = L / N
+    x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+    X, Y = jnp.meshgrid(x, x, indexing="ij")
+    return x, X, Y
+
+
+def build_smooth_state(X, Y):
+    """Legacy benchmark gap: smooth parabola, fluid-dominated at all N."""
+    return 0.05 + 0.5 * (X**2 + Y**2)
+
+
+def build_deep_state(X, Y, L: float, h_min: float = 1e-4, h_edge: float = 1e-3):
+    """Elasticity-dominated parabolic pocket: the contact disk (radius L/5)
+    sits below the h* crossover at every benchmarked N. C1-continuous at the
+    contact edge (matching values and slopes)."""
+    R = jnp.sqrt(X**2 + Y**2)
+    a = L / 5.0
+    w_blend = a / 3.0
+    pocket = h_min + (h_edge - h_min) * (R / a) ** 2
+    bulk_rise = h_edge + (1.0 - h_edge) * (1.0 - jnp.exp(-(((R - a) / w_blend) ** 2)))
+    return jnp.where(R < a, pocket, bulk_rise)
+
+
+def build_hertz_pressure(X, Y, L: float, a: float, target_load: float) -> jnp.ndarray:
+    """Hertz-like pressure bump scaled to the target load; its deformation
+    seeds w_old so the b0 lane carries production-like elastic memory."""
+    dx = L / X.shape[0]
+    s = jnp.maximum(1.0 - (jnp.sqrt(X**2 + Y**2) / a) ** 2, 0.0)
+    p = jnp.sqrt(s)
+    return target_load / (jnp.sum(p) * dx**2) * p
+
+
+def h_star_crossover(grid_cfg: GridConfig, dt: float, stokes: float) -> float:
+    """Gap at which the fluid diagonal equals the elastic self-influence."""
+    dx = grid_cfg.dx
+    return (boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)) ** (1.0 / 3.0)
+
+
 @partial(jax.jit, static_argnames=["maxiter", "use_gmg", "grid_cfg"])
 def solve_pressure_benchmark(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
     h_old: jnp.ndarray,
-    v_guess: float,
     k_fft: jnp.ndarray,
     dt: float,
     dx: float,
@@ -38,7 +106,8 @@ def solve_pressure_benchmark(
     cfg: PhysicsConfig,
     grid_cfg: GridConfig,
     use_gmg: bool,
-    tol: float = 1e-6,
+    k00_weight: float = 1.0,
+    tol: float = 1e-7,
     maxiter: int = 1000,
 ):
     def A_op(p):
@@ -75,79 +144,106 @@ def solve_pressure_benchmark(
                 stokes,
                 level=0,
                 max_levels=multigrid_levels,
+                k00_weight=k00_weight,
             )
 
     else:
         M_op = None
 
-    b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
+    # Two-lane INERTIAL split (production semantics, cold starts): b0 carries
+    # the elastic memory w_old, bV the unit squeeze mode.
+    b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
+    bV = -dt * jnp.ones_like(h_old)
 
-    p_new, info = cg_diagnostic(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
-    return p_new, info
+    p0, info0 = cg_diagnostic(A_op, b0, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
+    pV, infoV = cg_diagnostic(
+        A_op, bV, x0=jnp.zeros_like(h_old), tol=tol, maxiter=maxiter, M=M_op
+    )
+
+    # INERTIAL superposition (v_guess = 0: no time history for a static state)
+    load0 = jnp.sum(p0) * (dx * dx)
+    loadV = jnp.sum(pV) * (dx * dx)
+    v_new = dt * (load0 - cfg.target_load) / (cfg.mass - dt * loadV)
+    p_new = p0 + v_new * pV
+
+    b = b0 + v_new * bV
+    residual_vec = b - A_op(p_new)
+    final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
+
+    return p0, pV, info0, infoV, v_new, final_residual
 
 
-def run_benchmark(num_runs=10):
-    grid_sizes = [128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+def run_benchmark(
+    num_runs: int = 10,
+    out_file: str = "benchmarks/gmg_scaling_benchmark.csv",
+    grids=None,
+):
+    grid_sizes = (
+        grids if grids is not None else [128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+    )
 
     dt = 0.005
     stokes = 100.0
-    v_guess = -1.0
-    cfg = PhysicsConfig(scheme=IntegrationScheme.INERTIAL)
+    L = 4.0
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.INERTIAL, mass=1.5708, target_load=2.0 * jnp.pi / 3.0
+    )
 
-    with open("benchmarks/gmg_scaling_benchmark.csv", "w", newline="") as f:
+    with open(out_file, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
-            ["N", "Preconditioner", "Avg_Time_s", "Iterations", "Residual", "Converged"]
+            [
+                "N",
+                "State",
+                "Preconditioner",
+                "Iters_p0",
+                "Iters_pV",
+                "Avg_Time_s",
+                "Converged",
+                "Residual",
+                "h_star",
+            ]
         )
 
         for N in grid_sizes:
-            L = 4.0
-            dx = L / N
-            x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
-            X, Y = jnp.meshgrid(x, x, indexing="ij")
             grid_cfg = GridConfig(N=N, L=L)
-
-            h_old = 0.05 + 0.5 * (X**2 + Y**2)
-            w_old = jnp.zeros_like(h_old)
-            p_guess = jnp.zeros_like(h_old)
-
+            dx = grid_cfg.dx
+            h_star = h_star_crossover(grid_cfg, dt, stokes)
             k_fft = precompute_elastic_kernels(N, dx)
 
-            for use_gmg in [False, True]:
-                # Warm-up (Force JIT compilation)
-                t0_jit = time.time()
-                _p, _info = solve_pressure_benchmark(
-                    p_guess,
-                    w_old,
-                    h_old,
-                    v_guess,
-                    k_fft,
-                    dt,
-                    dx,
-                    stokes,
-                    cfg,
-                    grid_cfg,
-                    use_gmg,
-                )
-                jax.block_until_ready(_p)
-                print(f"JIT Compilation Time: {time.time() - t0_jit:.2f}s")
+            x, X, Y = make_grid(N, L)
+            h_smooth = build_smooth_state(X, Y)
+            h_deep = build_deep_state(X, Y, L)
+            p_bump = build_hertz_pressure(X, Y, L, L / 5.0, float(cfg.target_load))
+            # Elastic-memory seed: full float64 arithmetic, exactly like the
+            # production w_old = compute_deformation(p, k_fft) (the padded-FFT
+            # transient is ~45 GB at N=16384 -- run that size on a 180 GB
+            # class device).
+            w_old = compute_deformation(p_bump, k_fft)
+            del X, Y, p_bump
 
-                # Break early if unconditioned solver fails hard at large N
-                if not use_gmg and not _info["converged"] and N >= 512:
-                    print(
-                        "Skipping timing runs: Solver failed to converge during warmup."
-                    )
-                    continue
+            states = [
+                ("smooth", h_smooth),
+                ("deep", h_deep),
+            ]
 
-                # Timed Execution Loop
-                total_time = 0.0
-                for _ in range(num_runs):
-                    t0_run = time.time()
-                    p_new, info = solve_pressure_benchmark(
+            for state_name, h_old in states:
+                p_guess = jnp.zeros_like(h_old)
+
+                # Unconditioned baseline + legacy GMG; the adaptive elastic
+                # weight only matters where elasticity dominates (deep arm).
+                variants = [("None", 1.0, False), ("GMG", 1.0, True)]
+                if state_name == "deep":
+                    variants.append(("GMG+adaptive", adaptive_elastic_weight(N), True))
+
+                for precond_label, k00_weight, use_gmg in variants:
+                    # Warm-up (forces JIT compilation; GMG and GMG+adaptive
+                    # share one executable -- the weight is a traced scalar)
+                    t0_jit = time.perf_counter()
+                    p0, pV, info0, infoV, v_new, res = solve_pressure_benchmark(
                         p_guess,
                         w_old,
                         h_old,
-                        v_guess,
                         k_fft,
                         dt,
                         dx,
@@ -155,23 +251,77 @@ def run_benchmark(num_runs=10):
                         cfg,
                         grid_cfg,
                         use_gmg,
+                        k00_weight=k00_weight,
                     )
-                    jax.block_until_ready(p_new)
-                    total_time += time.time() - t0_run
+                    jax.block_until_ready((p0, pV))
+                    print(
+                        f"[warmup] N={N} state={state_name} precond={precond_label} "
+                        f"compile {time.perf_counter() - t0_jit:.2f}s"
+                    )
 
-                avg_time = total_time / num_runs
+                    # Skip timing the unconditioned arm when it fails hard
+                    converged = bool(info0["converged"] & infoV["converged"])
+                    if not use_gmg and not converged and N >= 512:
+                        print(
+                            "Skipping timing: unconditioned "
+                            "solver failed during warmup."
+                        )
+                        continue
 
-                writer.writerow(
-                    [
-                        N,
-                        "GMG" if use_gmg else "None",
-                        f"{avg_time:.4f}",
-                        info["iterations"],
-                        f"{info['rel_residual']:.2e}",
-                        info["converged"],
-                    ]
-                )
+                    total_time = 0.0
+                    for _ in range(num_runs):
+                        t0_run = time.perf_counter()
+                        p0, pV, info0, infoV, v_new, res = solve_pressure_benchmark(
+                            p_guess,
+                            w_old,
+                            h_old,
+                            k_fft,
+                            dt,
+                            dx,
+                            stokes,
+                            cfg,
+                            grid_cfg,
+                            use_gmg,
+                            k00_weight=k00_weight,
+                        )
+                        jax.block_until_ready((p0, pV))
+                        total_time += time.perf_counter() - t0_run
+
+                    avg_time = total_time / num_runs
+
+                    writer.writerow(
+                        [
+                            N,
+                            state_name,
+                            precond_label,
+                            info0["iterations"],
+                            infoV["iterations"],
+                            f"{avg_time:.4f}",
+                            bool(info0["converged"] & infoV["converged"]),
+                            f"{float(res):.2e}",
+                            f"{h_star:.3e}",
+                        ]
+                    )
+                    print(
+                        f"N={N} {state_name} {precond_label}: "
+                        f"p0={info0['iterations']} pV={infoV['iterations']} "
+                        f"{avg_time:.3f}s converged={converged} h*={h_star:.3e}"
+                    )
 
 
 if __name__ == "__main__":
-    run_benchmark()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--num_runs", type=int, default=10)
+    parser.add_argument(
+        "--out", type=str, default="benchmarks/gmg_scaling_benchmark.csv"
+    )
+    parser.add_argument(
+        "--grids",
+        type=int,
+        nargs="+",
+        default=[128, 256, 512, 1024, 2048, 4096, 8192, 16384],
+    )
+    run_args = parser.parse_args()
+    run_benchmark(
+        num_runs=run_args.num_runs, out_file=run_args.out, grids=run_args.grids
+    )
