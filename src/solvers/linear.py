@@ -269,7 +269,7 @@ def v_cycle(
 
     # Post-smooth
     e = e + e_fine
-    e = jacobi_smooth(e, r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3)
+    e = jacobi_smooth(e, r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3[::-1])
 
     return e
 
