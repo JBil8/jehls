@@ -305,6 +305,7 @@ def solve_pressure(
     pV_guess: jnp.ndarray | None = None,
     count_iterations: bool = False,
     batch_solves: bool = False,
+    delta_s: jnp.ndarray | None = None,
 ):
 
     if (
@@ -375,8 +376,11 @@ def solve_pressure(
             p0_x0 = p_guess - v_guess * pV_guess
             pV_x0 = pV_guess
 
-        # b0 and bV are explicit source terms; they evaluate the state at V = 0
-        b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg)
+        # b0 and bV are explicit source terms; they evaluate the state at V = 0.
+        # delta_s (exact rigid-topography increment within the step) enters b0
+        # only: the shift schedule is prescribed kinematics, independent of
+        # V^{n+1}, so the unit-squeeze lane bV is untouched.
+        b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
 
         # bV isolates the unit squeeze mode (-dt * 1)
         bV = -dt * jnp.ones_like(h_old)
@@ -437,14 +441,14 @@ def solve_pressure(
         # Superposition of the exact future pressure field (no 3rd solve needed!)
         p_new = p0 + v_new * pV
 
-        b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg)
+        b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
         residual_vec = b - A_op(p_new)
         final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
         p_sq_out = pV
 
     else:
         # Prescribed kinematics / fixed velocity regime
-        b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg)
+        b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
 
         if count_iterations:
             p_new, info = cg_diagnostic(

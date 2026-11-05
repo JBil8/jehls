@@ -148,9 +148,16 @@ def run_initialization_phase(
         dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
 
     for i in range(sim_cfg.NT_ini):
-        current_rigid_shape = compute_dynamic_shape(
+        # Advance-then-stamp (same convention as the chunk loop): h at step
+        # i+1 carries the topography at x_shift_ini[i+1], and the solve pays
+        # for the exact shape increment within the step.
+        shape_start = compute_dynamic_shape(
             X, Y, static_shape, x_shift_ini[i], pattern_cfg
         )
+        shape_end = compute_dynamic_shape(
+            X, Y, static_shape, x_shift_ini[i + 1], pattern_cfg
+        )
+        delta_s = shape_end - shape_start
 
         current_load = (
             float(load_ini[i + 1]) if is_load_control else phys_cfg.target_load
@@ -186,6 +193,7 @@ def run_initialization_phase(
             dense_elastic_matrix=dense_elastic_matrix,
             count_iterations=sim_cfg.count_iterations,
             batch_solves=sim_cfg.batch_solves,
+            delta_s=delta_s,
         )
 
         w_new = compute_deformation(p_new, k_fft)
@@ -195,7 +203,7 @@ def run_initialization_phase(
             (state.D + current_v * sim_cfg.dt) if is_load_control else d_ini[i + 1]
         )
 
-        h_new = current_d + current_rigid_shape + w_new
+        h_new = current_d + shape_end + w_new
 
         state = state.replace(
             p=p_new,

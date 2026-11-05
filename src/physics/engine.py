@@ -50,9 +50,19 @@ def make_chunk_step(
         def chunk_inner_step(carry, _):
             state = carry
 
-            current_rigid_shape = compute_dynamic_shape(
+            # Advance-then-stamp: the gap written at t + dt must carry the
+            # topography at the end-of-step shift, and the pressure RHS must
+            # pay for the exact shape increment within the step (otherwise
+            # the stored gap lags the geometry by one shift increment and
+            # the discrete Reynolds balance is violated by delta_s).
+            x_shift_new = state.x_shift + 2.0 * phys_cfg.beta_sliding * sim_cfg.dt
+            shape_start = compute_dynamic_shape(
                 X, Y, static_shape, state.x_shift, pattern_cfg
             )
+            shape_end = compute_dynamic_shape(
+                X, Y, static_shape, x_shift_new, pattern_cfg
+            )
+            delta_s = shape_end - shape_start
 
             p_new, v_sol, final_residual, p_sq_new, n_iters, conv_flag = solve_pressure(
                 p_guess=state.p,
@@ -74,6 +84,7 @@ def make_chunk_step(
                 pV_guess=state.p_sq,
                 count_iterations=sim_cfg.count_iterations,
                 batch_solves=sim_cfg.batch_solves,
+                delta_s=delta_s,
             )
 
             # =================================================================
@@ -84,8 +95,7 @@ def make_chunk_step(
             v_new = compute_scheme_velocity(phys_cfg.scheme, phys_cfg, solver_v=v_sol)
 
             d_new = state.D + v_new * sim_cfg.dt
-            h_new = d_new + current_rigid_shape + w_new
-            x_shift_new = state.x_shift + 2.0 * phys_cfg.beta_sliding * sim_cfg.dt
+            h_new = d_new + shape_end + w_new
 
             mid = grid_cfg.N // 2
             hc = h_new[mid, mid]

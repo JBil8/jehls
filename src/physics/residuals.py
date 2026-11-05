@@ -28,6 +28,7 @@ def build_rhs(
     h_old: jnp.ndarray,
     dx: float,
     cfg: PhysicsConfig,
+    delta_s: jnp.ndarray | None = None,
 ) -> jnp.ndarray:
 
     # Base normal squeeze kinematics
@@ -38,5 +39,13 @@ def build_rhs(
     rhs -= dt * couette
 
     rhs += dt * cfg.stokes * cfg.thermal_factor / h_old
+
+    # Exact rigid-topography transport within the step: a sliding pattern
+    # moves from x_shift to x_shift + 2*beta*dt, and the kinematic gap
+    # update absorbs that increment, so the mass balance must pay for it
+    # here. None = shape does not depend on the shift (legacy bit-identical
+    # path for unpatterned / non-sliding configs).
+    if delta_s is not None:
+        rhs -= delta_s
 
     return rhs
