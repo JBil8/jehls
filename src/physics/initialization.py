@@ -19,6 +19,7 @@ from src.physics.shapes import (
 from src.solvers.linear import (
     build_dense_elastic_matrix,
     get_multigrid_levels,
+    resolve_elastic_weight,
     solve_pressure,
 )
 from src.state import SimulationState, create_initial_state
@@ -139,6 +140,9 @@ def run_initialization_phase(
     print(f"Executing {sim_cfg.scenario} initialization phase...")
     is_load_control = phys_cfg.scheme == IntegrationScheme.LOAD_CONTROL
 
+    # Smoother K_00 weight, same resolution as the chunk loop (None = adaptive)
+    k00_weight = resolve_elastic_weight(sim_cfg.elastic_weight_factor, grid_cfg.N)
+
     if dense_elastic_matrix is None:
         multigrid_levels = get_multigrid_levels(grid_cfg)
         n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
@@ -194,6 +198,7 @@ def run_initialization_phase(
             count_iterations=sim_cfg.count_iterations,
             batch_solves=sim_cfg.batch_solves,
             delta_s=delta_s,
+            k00_weight=k00_weight,
         )
 
         w_new = compute_deformation(p_new, k_fft)

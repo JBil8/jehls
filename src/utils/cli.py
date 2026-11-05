@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import typing
 from dataclasses import fields
 from enum import Enum
 
@@ -111,6 +112,11 @@ def _add_dataclass_args(parser: argparse.ArgumentParser, config_class):
                 type=lambda x: str(x).lower() in ["true", "1", "y", "yes"],
                 default=f.default,
             )
+        elif type(None) in typing.get_args(f.type):
+            # Optional[X] fields: parse as X; the None default carries the
+            # "unspecified -> adaptive/default behavior" semantics
+            args = [a for a in typing.get_args(f.type) if a is not type(None)]
+            group.add_argument(arg_name, type=args[0], default=f.default)
         else:
             group.add_argument(arg_name, type=f.type, default=f.default)
 

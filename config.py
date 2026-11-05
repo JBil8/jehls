@@ -123,6 +123,7 @@ class PatternConfig:
         "use_cavitation",
         "count_iterations",
         "batch_solves",
+        "elastic_weight_factor",
     )
 )
 @dataclass(frozen=True, eq=False)
@@ -140,3 +141,5 @@ class SimulationConfig:
     use_cavitation: bool = False  # cavitation flag
     count_iterations: bool = False  # per-solve CG diagnostics (unhashed, fwd-only)
     batch_solves: bool = False  # vmap the two CG solves (performance-only, unhashed)
+    elastic_weight_factor: float | None = None  # smoother K_00 weight; None =
+    # adaptive max(1, 1 + 0.5*log2(N/256)) (unhashed, preconditioner-only)

@@ -173,6 +173,21 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
     return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
 
 
+def adaptive_elastic_weight(n_fine: int) -> float:
+    """Empirical smoother K_00 weight for smooth surfaces: 1.0 at N <= 256,
+    growing by 0.5 per refinement octant beyond (nearly optimal in the
+    smooth-contact regime; override via elastic_weight_factor for rough
+    contacts or complex patterns)."""
+    return max(1.0, 1.0 + 0.5 * math.log2(n_fine / 256.0))
+
+
+def resolve_elastic_weight(elastic_weight_factor: float | None, n_fine: int) -> float:
+    """Config value -> concrete smoother K_00 weight (None = adaptive)."""
+    if elastic_weight_factor is None:
+        return adaptive_elastic_weight(n_fine)
+    return float(elastic_weight_factor)
+
+
 def build_elastic_kernel_hierarchy(
     k_fft: jnp.ndarray, grid_cfg: GridConfig, levels: int
 ) -> tuple:
@@ -230,11 +245,16 @@ def v_cycle(
     stokes: float,
     level: int = 0,
     max_levels: int = 4,
+    k00_weight: float = 1.0,
 ) -> jnp.ndarray:
+    """Geometric-MG V-cycle. ``k00_weight`` scales the smoother's elastic
+    diagonal (K_00 self-influence) at every level; 1.0 is the exact diagonal
+    (legacy), >1 empirically compensates the elasticity-dominated deep bins
+    on fine grids. Preconditioner-side only: solutions are unchanged."""
 
     dx_l = dx_fine * (2**level)
     h_l = h_hierarchy[level]
-    K_00_l = boussinesq_cell_k0(dx_l)
+    K_00_l = k00_weight * boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
         N_c = r.shape[0]
@@ -264,6 +284,7 @@ def v_cycle(
         stokes,
         level + 1,
         max_levels,
+        k00_weight,
     )
     e_fine = prolongate_correction(e_coarse)
 
@@ -306,6 +327,7 @@ def solve_pressure(
     count_iterations: bool = False,
     batch_solves: bool = False,
     delta_s: jnp.ndarray | None = None,
+    k00_weight: float = 1.0,
 ):
 
     if (
@@ -360,6 +382,7 @@ def solve_pressure(
             stokes,
             level=0,
             max_levels=max_levels,
+            k00_weight=k00_weight,
         )
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)

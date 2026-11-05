@@ -5,10 +5,12 @@ import numpy as np
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.physics.lubrication import restrict_conductivity
 from src.solvers.linear import (
+    adaptive_elastic_weight,
     apply_fluid_operator,
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     prolongate_correction,
+    resolve_elastic_weight,
     restrict_residual,
     v_cycle,
 )
@@ -177,3 +179,63 @@ def test_dense_matrix_assembly():
         rtol=1e-12,
         err_msg="Elastic matrix assembly mismatch.",
     )
+
+
+def test_adaptive_elastic_weight():
+    """Empirical smoother K_00 weight: 1.0 at N <= 256 (legacy, clamped),
+    +0.5 per refinement octant beyond; explicit overrides pass through."""
+    assert adaptive_elastic_weight(256) == 1.0
+    assert adaptive_elastic_weight(512) == 1.5
+    assert adaptive_elastic_weight(1024) == 2.0
+    assert adaptive_elastic_weight(4096) == 3.0
+    assert adaptive_elastic_weight(128) == 1.0  # clamped, never below 1.0
+
+    assert resolve_elastic_weight(None, 1024) == 2.0
+    assert resolve_elastic_weight(None, 128) == 1.0
+    assert resolve_elastic_weight(1.75, 1024) == 1.75
+
+
+def test_v_cycle_k00_weight():
+    """k00_weight scales only the smoother's elastic diagonal: the default
+    1.0 is the exact diagonal (legacy), a different weight changes the
+    preconditioner action while staying finite."""
+    N = 64
+    r = jnp.ones((N, N))
+    h = jnp.ones((N, N)) * 2.0
+    dx = 1.0 / N
+    dt, stokes = 1e-3, 1.0
+
+    h3_fine = h**3
+    h3_1 = restrict_conductivity(h3_fine)
+    h3_2 = restrict_conductivity(h3_1)
+    h_hierarchy = (h,) + tuple(jnp.cbrt(jnp.maximum(h3, 0.0)) for h3 in (h3_1, h3_2))
+    max_levels = len(h_hierarchy)
+
+    N_coarsest = N // (2 ** (max_levels - 1))
+    k_fft_coarsest = precompute_elastic_kernels(
+        N_coarsest, dx * (2 ** (max_levels - 1))
+    )
+    dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
+    dense_fluid_matrix = build_dense_fluid_matrix(
+        h3_2, dx * (2 ** (max_levels - 1)), dt, stokes
+    )
+    A_dense = dense_elastic_matrix + dense_fluid_matrix
+    A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
+
+    e_base = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
+        r, h_hierarchy, A_cho_mat, dt, dx, stokes, level=0, max_levels=max_levels
+    )
+    e_w = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
+        r,
+        h_hierarchy,
+        A_cho_mat,
+        dt,
+        dx,
+        stokes,
+        level=0,
+        max_levels=max_levels,
+        k00_weight=2.0,
+    )
+
+    assert not jnp.isnan(e_w).any()
+    assert not np.allclose(np.asarray(e_base), np.asarray(e_w))
