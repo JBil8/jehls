@@ -1,11 +1,13 @@
 """Plots the two-lane GMG conditioning benchmark (benchmarks/benchmark_gmg.py).
 
-Figure 1 (2x2): solve time and per-lane CG iterations vs N for the smooth
-(fluid-dominated) and deep (elasticity-dominated) state arms, with the
-adaptive-elastic-weight variant on the deep arm. Figure 2: hardware
-comparison from the benchmark_hardware CSVs (skipped when absent).
+Figure (2x3): one column per gap state (smooth / deep / rough); top row =
+per-lane CG iterations (color = preconditioner, marker = lane: o = p0,
+s = pV dashed), bottom row = wall-clock solve time in log scale with the
+same preconditioner colors. Non-converged arms (the unconditioned baseline
+at large N) are dropped from the plots. Figure 2: hardware comparison from
+the benchmark_hardware CSVs (skipped when absent).
 
-Usage: uv run python scripts/compute_benchmark_plots.py [--csv PATH]
+Usage: uv run python scripts/compute_benchmark_plots.py [--csv PATH] [--out PATH]
 """
 
 import argparse
@@ -40,6 +42,17 @@ COLORS = {
     "GMG+haar": "#009E73",
 }
 
+STATE_LABELS = {
+    "smooth": "fluid-dominated",
+    "deep": "elasticity-dominated (smooth)",
+    "rough": "elasticity-dominated (rough)",
+}
+
+# Arms with fewer converged grid sizes than this are listed in the console
+# summary but not plotted (e.g. the unconditioned baseline only converges
+# on the smallest grids).
+MIN_POINTS_TO_PLOT = 3
+
 
 def load_gmg_csv(path):
     """Rows -> {(state, precond): dict of sorted arrays} over converged runs."""
@@ -66,100 +79,111 @@ def load_gmg_csv(path):
 
 
 def plot_gmg(series, out_png):
-    fig, axs = plt.subplots(2, 2, figsize=(12, 10))
+    """2x3 layout: columns = gap states, top row = per-lane CG iterations,
+    bottom row = wall-clock solve time (log scale, same colors)."""
+    preferred = ["smooth", "deep", "rough"]
+    found = {st for st, _ in series}
+    states = [st for st in preferred if st in found] + sorted(found - set(preferred))
 
-    def state_series(state):
-        return {p: s for (st, p), s in series.items() if st == state}
+    # Per state: preconditioners with enough converged grid sizes to plot
+    plot_series = {}
+    for st in states:
+        plot_series[st] = {
+            p: s
+            for (st_, p), s in series.items()
+            if st_ == st and len(s["N"]) >= MIN_POINTS_TO_PLOT
+        }
 
-    # (0,0) smooth: solve time vs N
-    ax = axs[0, 0]
-    for label, s in state_series("smooth").items():
-        ax.plot(s["N"], s["time"], marker="o", color=COLORS.get(label), label=label)
-    gmg = state_series("smooth").get("GMG")
-    if gmg is not None:
-        n, t = gmg["N"], gmg["time"]
-        scale = t[-1] / (n[-1] ** 2 * np.log(n[-1]))
-        ax.plot(
-            n,
-            scale * n**2 * np.log(n),
-            "--",
-            color="gray",
-            alpha=0.7,
-            label=r"$\mathcal{O}(N^2 \log N)$",
-        )
-    ax.set_xscale("log", base=2)
-    ax.set_yscale("log")
-    ax.set_title("Smooth state (fluid-dominated)")
-    ax.set_ylabel("Solve time both lanes (s)")
-    ax.grid(True, which="both", ls="--", alpha=0.5)
-    ax.legend()
+    fig, axs = plt.subplots(
+        2,
+        len(states),
+        figsize=(4.2 * len(states), 8.5),
+        squeeze=False,
+        sharey="row",
+        sharex="col",
+    )
+    n_all = sorted({int(n) for s in series.values() for n in s["N"]})
 
-    # (0,1) smooth: per-lane iterations
-    ax = axs[0, 1]
-    for label, s in state_series("smooth").items():
-        if label == "None":
-            continue
-        ax.plot(
-            s["N"],
-            s["iters_p0"],
-            marker="o",
-            color=COLORS.get(label),
-            label=f"{label} p0",
-        )
-        ax.plot(
-            s["N"],
-            s["iters_pV"],
-            marker="s",
-            linestyle="--",
-            color=COLORS.get(label),
-            label=f"{label} pV",
-        )
-    ax.set_xscale("log", base=2)
-    ax.set_title("Smooth state")
-    ax.set_ylabel("CG iterations")
-    ax.grid(True, which="both", ls="--", alpha=0.5)
-    ax.legend()
+    for col, st in enumerate(states):
+        st_ser = plot_series[st]
+        known = ("None", "GMG", "GMG+adaptive", "GMG+har")
+        preconds = [p for p in known if p in st_ser] + sorted(set(st_ser) - set(known))
 
-    # (1,0) deep: solve time vs N
-    ax = axs[1, 0]
-    for label, s in state_series("deep").items():
-        ax.plot(s["N"], s["time"], marker="o", color=COLORS.get(label), label=label)
-    ax.set_xscale("log", base=2)
-    ax.set_yscale("log")
-    ax.set_title("Deep state (elasticity-dominated)")
-    ax.set_xlabel("Grid Size (N)")
-    ax.set_ylabel("Solve time both lanes (s)")
-    ax.grid(True, which="both", ls="--", alpha=0.5)
-    ax.legend()
+        # --- top: per-lane CG iterations ---------------------------------
+        ax = axs[0][col]
+        for label in preconds:
+            s = st_ser[label]
+            color = COLORS.get(label)
+            ax.plot(
+                s["N"],
+                s["iters_p0"],
+                marker="o",
+                linestyle="-",
+                color=color,
+                label=f"{label} p0",
+            )
+            ax.plot(
+                s["N"],
+                s["iters_pV"],
+                marker="s",
+                linestyle="--",
+                color=color,
+                label=f"{label} pV",
+            )
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_title(STATE_LABELS.get(st, st))
+        if col == 0:
+            ax.set_ylabel("CG iterations")
+        ax.set_xticks(n_all)
+        ax.set_xticklabels([str(n) for n in n_all], rotation=45)
+        ax.grid(True, which="both", ls="--", alpha=0.5)
+        if col == 0:
+            ax.legend(fontsize=9)
 
-    # (1,1) deep: per-lane iterations, GMG vs adaptive
-    ax = axs[1, 1]
-    for label, s in state_series("deep").items():
-        if label == "None":
-            continue
-        ax.plot(
-            s["N"],
-            s["iters_p0"],
-            marker="o",
-            color=COLORS.get(label),
-            label=f"{label} p0",
-        )
-        ax.plot(
-            s["N"],
-            s["iters_pV"],
-            marker="s",
-            linestyle="--",
-            color=COLORS.get(label),
-            label=f"{label} pV",
-        )
-    ax.set_xscale("log", base=2)
-    ax.set_title("Deep state")
-    ax.set_xlabel("Grid Size (N)")
-    ax.set_ylabel("CG iterations")
-    ax.grid(True, which="both", ls="--", alpha=0.5)
-    ax.legend()
+        # --- bottom: wall-clock solve time (log scale) --------------------
+        ax = axs[1][col]
+        for label in preconds:
+            s = st_ser[label]
+            ax.plot(
+                s["N"],
+                s["time"],
+                marker="o",
+                linestyle="-",
+                color=COLORS.get(label),
+                label=label,
+            )
+        if col == 0:
+            gmg = st_ser.get("GMG")
+            if gmg is not None:
+                n, t = gmg["N"], gmg["time"]
+                scale = t[-1] / (n[-1] ** 2 * np.log(n[-1]))
+                ax.plot(
+                    n,
+                    scale * n**2 * np.log(n),
+                    "--",
+                    color="gray",
+                    alpha=0.7,
+                    label=r"$\mathcal{O}(N^2 \log N)$",
+                )
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xlabel("Grid Size (N)")
+        if col == 0:
+            ax.set_ylabel("Solve time both lanes (s)")
+        ax.set_xticks(n_all)
+        ax.set_xticklabels([str(n) for n in n_all], rotation=45)
+        ax.grid(True, which="both", ls="--", alpha=0.5)
+        if col == 0:
+            ax.legend(fontsize=9)
 
-    fig.suptitle("Two-lane GMG conditioning: cold INERTIAL split")
+    dropped = {
+        (st, p) for (st, p) in series if len(series[(st, p)]["N"]) < MIN_POINTS_TO_PLOT
+    }
+    if dropped:
+        print(f"not plotted (<{MIN_POINTS_TO_PLOT} converged sizes): {sorted(dropped)}")
+
+    # fig.suptitle("Two-lane GMG conditioning: cold INERTIAL split")
     fig.tight_layout()
     fig.savefig(out_png, bbox_inches="tight", dpi=300)
     print(f"Saved {out_png}")
@@ -233,7 +257,12 @@ def plot_hardware(out_png):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--csv", type=str, default="benchmarks/gmg_scaling_benchmark.csv"
+        "--csv",
+        type=str,
+        default="benchmarks/gmg_scaling_benchmark_haar_rough_b200.csv",
+    )
+    parser.add_argument(
+        "--out", type=str, default="benchmarks/gmg_three_state_scaling.png"
     )
     args = parser.parse_args()
 
@@ -247,7 +276,7 @@ def main():
             f"p0 {s['iters_p0'][0]}->{s['iters_p0'][-1]}, "
             f"pV {s['iters_pV'][0]}->{s['iters_pV'][-1]}"
         )
-    plot_gmg(series, "benchmarks/gmg_two_lane_scaling.png")
+    plot_gmg(series, args.out)
     plot_hardware("benchmarks/cpu_gpu_comparison.png")
 
 

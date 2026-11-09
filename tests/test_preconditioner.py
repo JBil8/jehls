@@ -14,7 +14,6 @@ from src.physics.elasticity import (
 )
 from src.physics.lubrication import restrict_conductivity
 from src.solvers.linear import (
-    adaptive_elastic_weight,
     apply_fluid_operator,
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
@@ -22,7 +21,6 @@ from src.solvers.linear import (
     haar_auto_pred,
     jacobi_smooth,
     prolongate_correction,
-    resolve_elastic_weight,
     restrict_residual,
     solve_pressure,
     v_cycle,
@@ -194,20 +192,6 @@ def test_dense_matrix_assembly():
     )
 
 
-def test_adaptive_elastic_weight():
-    """Empirical smoother K_00 weight: 1.0 at N <= 256 (legacy, clamped),
-    +0.5 per refinement octant beyond; explicit overrides pass through."""
-    assert adaptive_elastic_weight(256) == 1.0
-    assert adaptive_elastic_weight(512) == 1.5
-    assert adaptive_elastic_weight(1024) == 2.0
-    assert adaptive_elastic_weight(4096) == 3.0
-    assert adaptive_elastic_weight(128) == 1.0  # clamped, never below 1.0
-
-    assert resolve_elastic_weight(None, 1024) == 2.0
-    assert resolve_elastic_weight(None, 128) == 1.0
-    assert resolve_elastic_weight(1.75, 1024) == 1.75
-
-
 def test_v_cycle_k00_weight():
     """k00_weight scales only the smoother's elastic diagonal: the default
     1.0 is the exact diagonal (legacy), a different weight changes the
@@ -255,7 +239,7 @@ def test_v_cycle_k00_weight():
 
 
 # ============================================================================
-# Haar detail-split smoother / intermediate operator (--haar_split)
+# Haar detail-split smoother / intermediate operator (dispatch haar branch)
 # ============================================================================
 
 
@@ -438,8 +422,9 @@ def test_v_cycle_symmetry_both_modes():
 
 
 def test_solve_pressure_haar_solution_invariance():
-    """haar_split is preconditioner-only: the pressure solution is unchanged
-    (within CG tolerance) on a deep-pocket state, and both modes converge."""
+    """The preconditioner dispatch is solution-preserving: forcing the Haar
+    branch (large margin) vs the legacy branch (tiny margin) yields the same
+    pressure within CG tolerance, and both converge."""
     N, L = 64, 2.0
     dx = L / N
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
@@ -455,45 +440,33 @@ def test_solve_pressure_haar_solution_invariance():
     )
     grid_cfg = GridConfig(N=N, L=L)
 
-    p_ref, _, _, _, iters_ref, conv_ref = solve_pressure(
-        jnp.zeros_like(h),
-        w_old,
-        h,
-        h,
-        -0.5,
-        k_fft,
-        0.01,
-        dx,
-        cfg.stokes,
-        0.0,
-        cfg,
-        grid_cfg,
-        tol=1e-7,
-        maxiter=1000,
-        count_iterations=True,
-    )
-    p_haar, _, _, _, iters_haar, conv_haar = solve_pressure(
-        jnp.zeros_like(h),
-        w_old,
-        h,
-        h,
-        -0.5,
-        k_fft,
-        0.01,
-        dx,
-        cfg.stokes,
-        0.0,
-        cfg,
-        grid_cfg,
-        tol=1e-7,
-        maxiter=1000,
-        count_iterations=True,
-        haar_split=True,
-    )
+    def run(margin):
+        p, _, _, _, iters, conv = solve_pressure(
+            jnp.zeros_like(h),
+            w_old,
+            h,
+            h,
+            -0.5,
+            k_fft,
+            0.01,
+            dx,
+            cfg.stokes,
+            0.0,
+            cfg,
+            grid_cfg,
+            tol=1e-7,
+            maxiter=1000,
+            count_iterations=True,
+            haar_margin=margin,
+        )
+        assert bool(conv)
+        return p, int(iters[0])
 
-    assert bool(conv_ref) and bool(conv_haar)
-    assert int(iters_ref[0]) > 0 and int(iters_haar[0]) > 0
-    npt.assert_allclose(np.asarray(p_haar), np.asarray(p_ref), atol=1e-6, rtol=1e-5)
+    p_haar, n_haar = run(1e3)  # forces the Haar branch
+    p_legacy, n_legacy = run(1e-6)  # forces the legacy branch
+
+    assert n_haar > 0 and n_legacy > 0
+    npt.assert_allclose(np.asarray(p_haar), np.asarray(p_legacy), atol=1e-6, rtol=1e-5)
 
 
 # ============================================================================
@@ -525,10 +498,11 @@ def test_haar_auto_pred():
     assert bool(haar_auto_pred(h_at, dx, dt, stokes, 2.0))
 
 
-def test_solve_pressure_haar_auto_matches_static():
-    """haar_auto dispatches per solve: on a deep pocket it reproduces the
-    static haar_split solve, on a smooth state the pure legacy solve
-    (k00_weight=1.0, matching the dispatch's legacy branch)."""
+def test_solve_pressure_dispatch_selection():
+    """The unconditional production dispatch selects the branch per solve:
+    on an unambiguous deep pocket it runs Haar (fewer iterations), on a
+    smooth state the legacy K_00 diagonal. Branch evidence is the iteration
+    count (solutions agree within CG tolerance for any preconditioner)."""
     N, L = 64, 2.0
     dx = L / N
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
@@ -542,7 +516,7 @@ def test_solve_pressure_haar_auto_matches_static():
     )
     grid_cfg = GridConfig(N=N, L=L)
 
-    def run(h, **kwargs):
+    def run(h, margin=2.0):
         p, _, _, _, iters, conv = solve_pressure(
             jnp.zeros_like(h),
             w_old,
@@ -559,58 +533,31 @@ def test_solve_pressure_haar_auto_matches_static():
             tol=1e-7,
             maxiter=1000,
             count_iterations=True,
-            **kwargs,
+            haar_margin=margin,
         )
         assert bool(conv)
         return p, int(iters[0])
 
-    # Deep pocket: auto must take the haar branch. Wide L/5 disk at
-    # h_min = 1e-4 (the benchmark_gmg deep state) puts h_harm/h* ~ 0.04,
-    # far below the margin=2 threshold -- unambiguous regime. (The shallower
-    # Gaussian pockets used by the invariance test sit at ratio ~ 2.5 and
-    # legitimately stay legacy.)
+    # Deep pocket: wide L/5 disk at h_min = 1e-4 (the benchmark_gmg deep
+    # state) puts h_harm/h* ~ 0.04, far below the margin=2 threshold --
+    # unambiguous Haar regime. Tiny margin forces legacy, huge margin keeps
+    # Haar on any state.
     a = L / 5.0
     R = jnp.sqrt(X**2 + Y**2)
     pocket = 1e-4 + (1e-3 - 1e-4) * (R / a) ** 2
     bulk = 1e-3 + (1.0 - 1e-3) * (1.0 - jnp.exp(-(((R - a) / (a / 3.0)) ** 2)))
     h_deep = jnp.where(R < a, pocket, bulk)
     assert bool(haar_auto_pred(h_deep, dx, 0.01, cfg.stokes, 2.0))
-    p_legacy, n_legacy = run(h_deep)
-    p_haar, n_haar = run(h_deep, haar_split=True)
-    p_auto, n_auto = run(h_deep, haar_auto=True)
-    npt.assert_allclose(np.asarray(p_auto), np.asarray(p_haar), atol=1e-6, rtol=1e-5)
-    # Branch evidence is the iteration count (solutions agree within CG
-    # tolerance for ANY preconditioner); the warm A/B measured 21 vs 17.
-    assert n_auto == n_haar
-    assert n_auto != n_legacy
+    _, n_haar = run(h_deep, margin=2.0)
+    _, n_haar_forced = run(h_deep, margin=1e3)
+    _, n_legacy = run(h_deep, margin=1e-6)
+    assert n_haar == n_haar_forced  # both runs take the Haar branch
+    assert n_haar != n_legacy
 
-    # Smooth state: auto must take the legacy branch
+    # Smooth state: default margin stays legacy; a huge margin forces Haar.
     h_smooth = 0.2 + 0.3 * (X**2 + Y**2)
-    p_leg_s, _ = run(h_smooth)
-    p_auto_s, _ = run(h_smooth, haar_auto=True)
-    npt.assert_allclose(np.asarray(p_auto_s), np.asarray(p_leg_s), atol=1e-6, rtol=1e-5)
-
-
-def test_haar_auto_split_mutual_exclusion():
-    """haar_auto and haar_split are mutually exclusive (trace-time raise)."""
-    N, L = 64, 2.0
-    dx = L / N
-    h = 0.1 * jnp.ones((N, N))
-    cfg = PhysicsConfig(scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        solve_pressure(
-            jnp.zeros_like(h),
-            jnp.zeros_like(h),
-            h,
-            h,
-            0.0,
-            jnp.ones((2 * N, N + 1)),
-            0.01,
-            dx,
-            cfg.stokes,
-            0.0,
-            cfg,
-            GridConfig(N=N, L=L),
-            haar_split=True,
-            haar_auto=True,
-        )
+    _, n_leg_s = run(h_smooth, margin=2.0)
+    _, n_leg_s_forced = run(h_smooth, margin=1e-6)
+    _, n_haar_s = run(h_smooth, margin=1e3)
+    assert n_leg_s == n_leg_s_forced  # both runs take the legacy branch
+    assert n_leg_s != n_haar_s

@@ -11,7 +11,7 @@ from config import (
 from src.physics.elasticity import compute_deformation
 from src.physics.lubrication import compute_tangential_forces
 from src.physics.shapes import compute_dynamic_shape
-from src.solvers.linear import resolve_elastic_weight, solve_pressure
+from src.solvers.linear import solve_pressure
 from src.state import ChunkHistory
 
 
@@ -44,17 +44,8 @@ def make_chunk_step(
     device and inflate host-side lowering.
     """
 
-    # Smoother K_00 weight resolved once from the config (None = adaptive
-    # law in the fine-grid N); direct solve_pressure callers keep 1.0.
-    k00_weight = resolve_elastic_weight(sim_cfg.elastic_weight_factor, grid_cfg.N)
-
-    # Haar detail-split smoother/operator (preconditioner-only); resolved
-    # once so it enters solve_pressure as a static flag.
-    haar_split = sim_cfg.haar_split
-
-    # Per-solve regime dispatch (mutually exclusive with haar_split,
-    # validated in solve_pressure); margin is a traced float.
-    haar_auto = sim_cfg.haar_auto
+    # Per-solve regime dispatch threshold (traced float: changing it does
+    # not recompile the chunk program).
     haar_margin = sim_cfg.haar_margin
 
     def scan_fn(state, X, Y, static_shape, k_fft, dense_elastic_matrix):
@@ -98,9 +89,6 @@ def make_chunk_step(
                 count_iterations=sim_cfg.count_iterations,
                 batch_solves=sim_cfg.batch_solves,
                 delta_s=delta_s,
-                k00_weight=k00_weight,
-                haar_split=haar_split,
-                haar_auto=haar_auto,
                 haar_margin=haar_margin,
             )
 

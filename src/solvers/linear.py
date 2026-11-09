@@ -218,21 +218,6 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
     return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
 
 
-def adaptive_elastic_weight(n_fine: int) -> float:
-    """Empirical smoother K_00 weight for smooth surfaces: 1.0 at N <= 256,
-    growing by 0.5 per refinement octant beyond (nearly optimal in the
-    smooth-contact regime; override via elastic_weight_factor for rough
-    contacts or complex patterns)."""
-    return max(1.0, 1.0 + 0.5 * math.log2(n_fine / 256.0))
-
-
-def resolve_elastic_weight(elastic_weight_factor: float | None, n_fine: int) -> float:
-    """Config value -> concrete smoother K_00 weight (None = adaptive)."""
-    if elastic_weight_factor is None:
-        return adaptive_elastic_weight(n_fine)
-    return float(elastic_weight_factor)
-
-
 def haar_auto_pred(
     h_eval: jnp.ndarray, dx: float, dt: float, stokes: float, margin: float
 ) -> jnp.ndarray:
@@ -421,8 +406,6 @@ def v_cycle(
         "use_cavitation",
         "count_iterations",
         "batch_solves",
-        "haar_split",
-        "haar_auto",
     ],
 )
 def solve_pressure(
@@ -445,19 +428,9 @@ def solve_pressure(
     pV_guess: jnp.ndarray | None = None,
     count_iterations: bool = False,
     batch_solves: bool = False,
-    haar_split: bool = False,
-    haar_auto: bool = False,
     haar_margin: float = 2.0,
     delta_s: jnp.ndarray | None = None,
-    k00_weight: float = 1.0,
 ):
-
-    if haar_auto and haar_split:
-        raise ValueError(
-            "haar_auto and haar_split are mutually exclusive: haar_auto "
-            "dispatches between the two preconditioners per solve, "
-            "haar_split forces the Haar branch statically."
-        )
 
     if (
         cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL)
@@ -498,74 +471,56 @@ def solve_pressure(
     A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
     # Haar detail stiffness per level, batched once per solve (level scalars
-    # are step- and iteration-invariant); None keeps the legacy K_00 path.
-    # haar_auto also needs the hierarchy prebuilt for its haar branch.
-    k_el_hierarchy = (
-        tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels))
-        if (haar_split or haar_auto)
-        else None
+    # are step- and iteration-invariant); both dispatch branches need it.
+    k_el_hierarchy = tuple(
+        boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels)
     )
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
 
+    # Production preconditioner: per-solve regime dispatch between the
+    # Haar detail-split smoother (elasticity-dominated steps) and the legacy
+    # K_00 diagonal (fluid-dominated steps). jax.lax.cond compiles both
+    # branches into one program and executes only the taken one; the criterion
+    # (haar_auto_pred) compares the global harmonic-mean gap against
+    # haar_margin * h*. The legacy branch runs the pure K_00 diagonal
+    # (k00_weight=1.0, no adaptive law) and the criterion's h* is consistent
+    # with that weight. NOTE: under --batch_solves the vmap-of-cond rule
+    # evaluates BOTH branches (select over batched outputs) -- results stay
+    # correct but the runtime saving vanishes.
     def M_op(x):
-        return v_cycle(
+        return jax.lax.cond(
+            haar_auto_pred(h_eval, dx, dt, stokes, haar_margin),
+            lambda r: v_cycle(
+                r,
+                h_hierarchy,
+                A_cho_mat,
+                dt,
+                dx,
+                stokes,
+                level=0,
+                max_levels=max_levels,
+                k00_weight=1.0,
+                haar=True,
+                k_el=k_el_hierarchy,
+            ),
+            lambda r: v_cycle(
+                r,
+                h_hierarchy,
+                A_cho_mat,
+                dt,
+                dx,
+                stokes,
+                level=0,
+                max_levels=max_levels,
+                k00_weight=1.0,
+                haar=False,
+                k_el=None,
+            ),
             x,
-            h_hierarchy,
-            A_cho_mat,  # Pass only the array
-            dt,
-            dx,
-            stokes,
-            level=0,
-            max_levels=max_levels,
-            k00_weight=k00_weight,
-            haar=haar_split,
-            k_el=k_el_hierarchy,
         )
-
-    if haar_auto:
-        # Per-solve regime dispatch: jax.lax.cond compiles both branches into
-        # one program and executes only the taken one. The legacy branch runs
-        # the pure K_00 diagonal (k00_weight=1.0, no adaptive law) and the
-        # criterion's h* is consistent with that weight. NOTE: under
-        # --batch_solves the vmap-of-cond rule evaluates BOTH branches
-        # (select over batched outputs) -- results stay correct but the
-        # runtime saving vanishes.
-        def M_op_auto(x):
-            return jax.lax.cond(
-                haar_auto_pred(h_eval, dx, dt, stokes, haar_margin),
-                lambda r: v_cycle(
-                    r,
-                    h_hierarchy,
-                    A_cho_mat,
-                    dt,
-                    dx,
-                    stokes,
-                    level=0,
-                    max_levels=max_levels,
-                    k00_weight=1.0,
-                    haar=True,
-                    k_el=k_el_hierarchy,
-                ),
-                lambda r: v_cycle(
-                    r,
-                    h_hierarchy,
-                    A_cho_mat,
-                    dt,
-                    dx,
-                    stokes,
-                    level=0,
-                    max_levels=max_levels,
-                    k00_weight=1.0,
-                    haar=False,
-                    k_el=None,
-                ),
-                x,
-            )
-
-        M_op = M_op_auto
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 
