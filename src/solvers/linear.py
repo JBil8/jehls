@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.constants import OMEGAS_CHEB_M3, OMEGAS_SRJ_M3, PTS_NEAR_CONTACT
+from src.constants import OMEGAS_CHEB_M3, OMEGAS_SRJ_M3
 from src.physics.elasticity import (
     boussinesq_cell_k0,
     boussinesq_detail_k,
@@ -205,16 +205,16 @@ def jacobi_smooth(
 
 
 def get_multigrid_levels(grid_cfg: GridConfig) -> int:
-    """Dynamically sets coarse grid to 64 for large grids and 32 for small grids."""
-    ideal_coarse_N = PTS_NEAR_CONTACT * (grid_cfg.L / 2.0)
-    target_coarse_N = 2 ** int(math.ceil(math.log2(ideal_coarse_N)))
+    """Maintains a V-cycle depth of ~5 levels, hard-capped at Nc=128 to prevent OOM."""
+    # Attempt to keep the coarse grid at N / 32
+    ideal_coarse_N = grid_cfg.N // 32
 
-    # Hardware bottleneck overrides
-    if grid_cfg.N >= 4096:
-        target_coarse_N = min(target_coarse_N, 64)
-    else:
-        target_coarse_N = min(target_coarse_N, 32)
+    # Floor at 32, ceiling at 128 (2.14 GB Cholesky factor)
+    target_coarse_N = min(max(ideal_coarse_N, 32), 128)
 
+    # max(1, ...): grids below the 32 floor (N < 32) would otherwise yield
+    # level 0 -> 2**(levels-1) = 0.5 in solve_pressure and unbounded
+    # recursion in v_cycle.
     return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
 
 
@@ -231,6 +231,27 @@ def resolve_elastic_weight(elastic_weight_factor: float | None, n_fine: int) -> 
     if elastic_weight_factor is None:
         return adaptive_elastic_weight(n_fine)
     return float(elastic_weight_factor)
+
+
+def haar_auto_pred(
+    h_eval: jnp.ndarray, dx: float, dt: float, stokes: float, margin: float
+) -> jnp.ndarray:
+    """Per-solve dispatch predicate: switch to the Haar detail-split
+    preconditioner when the global harmonic mean of the gap is below
+    ``margin * h*``.
+
+    The harmonic mean of h^3 is dominated by the thinnest region (a localized
+    contact pocket covering a small area fraction still drags it to ~h_min),
+    so it cleanly separates the fluid-dominated bulk from the
+    elasticity-dominated deep phase where the Haar split pays. ``h*`` uses
+    the weight-1.0 K_00 self-influence (consistent with the legacy branch of
+    the dispatch, which runs the pure K_00 diagonal). Traced scalar: both
+    branches share one compiled program and ``jax.lax.cond`` selects at
+    runtime.
+    """
+    h_harm = jnp.cbrt(1.0 / jnp.mean(1.0 / jnp.maximum(h_eval**3, 1e-30)))
+    h_star = jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes))
+    return h_harm < margin * h_star
 
 
 def build_elastic_kernel_hierarchy(
@@ -401,6 +422,7 @@ def v_cycle(
         "count_iterations",
         "batch_solves",
         "haar_split",
+        "haar_auto",
     ],
 )
 def solve_pressure(
@@ -424,9 +446,18 @@ def solve_pressure(
     count_iterations: bool = False,
     batch_solves: bool = False,
     haar_split: bool = False,
+    haar_auto: bool = False,
+    haar_margin: float = 2.0,
     delta_s: jnp.ndarray | None = None,
     k00_weight: float = 1.0,
 ):
+
+    if haar_auto and haar_split:
+        raise ValueError(
+            "haar_auto and haar_split are mutually exclusive: haar_auto "
+            "dispatches between the two preconditioners per solve, "
+            "haar_split forces the Haar branch statically."
+        )
 
     if (
         cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL)
@@ -468,9 +499,10 @@ def solve_pressure(
 
     # Haar detail stiffness per level, batched once per solve (level scalars
     # are step- and iteration-invariant); None keeps the legacy K_00 path.
+    # haar_auto also needs the hierarchy prebuilt for its haar branch.
     k_el_hierarchy = (
         tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels))
-        if haar_split
+        if (haar_split or haar_auto)
         else None
     )
 
@@ -492,6 +524,48 @@ def solve_pressure(
             haar=haar_split,
             k_el=k_el_hierarchy,
         )
+
+    if haar_auto:
+        # Per-solve regime dispatch: jax.lax.cond compiles both branches into
+        # one program and executes only the taken one. The legacy branch runs
+        # the pure K_00 diagonal (k00_weight=1.0, no adaptive law) and the
+        # criterion's h* is consistent with that weight. NOTE: under
+        # --batch_solves the vmap-of-cond rule evaluates BOTH branches
+        # (select over batched outputs) -- results stay correct but the
+        # runtime saving vanishes.
+        def M_op_auto(x):
+            return jax.lax.cond(
+                haar_auto_pred(h_eval, dx, dt, stokes, haar_margin),
+                lambda r: v_cycle(
+                    r,
+                    h_hierarchy,
+                    A_cho_mat,
+                    dt,
+                    dx,
+                    stokes,
+                    level=0,
+                    max_levels=max_levels,
+                    k00_weight=1.0,
+                    haar=True,
+                    k_el=k_el_hierarchy,
+                ),
+                lambda r: v_cycle(
+                    r,
+                    h_hierarchy,
+                    A_cho_mat,
+                    dt,
+                    dx,
+                    stokes,
+                    level=0,
+                    max_levels=max_levels,
+                    k00_weight=1.0,
+                    haar=False,
+                    k_el=None,
+                ),
+                x,
+            )
+
+        M_op = M_op_auto
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
 

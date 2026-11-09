@@ -124,6 +124,7 @@ class PatternConfig:
         "count_iterations",
         "batch_solves",
         "haar_split",
+        "haar_auto",
         "elastic_weight_factor",
     )
 )
@@ -144,5 +145,10 @@ class SimulationConfig:
     batch_solves: bool = False  # vmap the two CG solves (performance-only, unhashed)
     haar_split: bool = False  # Haar detail-split GMG smoother/operator
     # (preconditioner-only, unhashed; ignores elastic_weight_factor)
+    haar_auto: bool = False  # per-solve dispatch legacy/haar by the global
+    # harmonic-mean gap vs margin * h* (preconditioner-only, unhashed;
+    # haar_margin is the switch constant; both override haar_split=False
+    # semantics -- mutually exclusive with haar_split=True)
+    haar_margin: float = 2.0  # switch when h_harm < haar_margin * h* (unhashed)
     elastic_weight_factor: float | None = None  # smoother K_00 weight; None =
     # adaptive max(1, 1 + 0.5*log2(N/256)) (unhashed, preconditioner-only)

@@ -7,22 +7,24 @@ one M_op, then superposed with the INERTIAL velocity update -- the same
 structure as solve_pressure's INERTIAL branch, minus warm starts (no time
 history exists for a static state).
 
-Two gap states per grid size:
+Three gap states per grid size:
     smooth : 0.05 + 0.5*r^2 (legacy arm; fluid-dominated, comparable to the
              historical gmg_scaling_benchmark CSVs)
     deep   : parabolic pocket h_min=1e-4, h_edge=1e-3, radius L/5 -- the whole
              contact is elasticity-dominated (D_f/K_00 <= ~1e-5) at every
              benchmarked N, and harsher as N grows (h* ~ dx).
+    rough  : deep pocket + fractal roughness (RMS = 10% of h_edge, production
+             Hurst spectrum, seed --rough_seed) -- heterogeneous asperity
+             contacts, the closest static proxy to the production deep-impact
+             contact; sub-h_min pinch-offs floored at 1e-5.
 The resolved crossover h* = (K_00*dx^2/(dt*stokes))^(1/3) is recorded per row.
 
-Preconditioner variants: unconditioned baseline, GMG with the legacy exact
-diagonal (k00_weight=1.0), the Haar detail split (haar=True, applied on both
-states: smooth validates no regression in the fluid-dominated bulk, deep
-quantifies the elasticity-dominated win), and -- on the deep arm only -- GMG
-with the adaptive elastic weight (adaptive_elastic_weight(N)) so the
-benchmark quantifies whether the smoother knob pays where it matters. The
-weight is a traced scalar: the GMG and GMG+adaptive arms share one compiled
-program; GMG+haar is a static flag and compiles its own.
+Preconditioner variants (identical across states): unconditioned baseline,
+GMG with the legacy exact diagonal (k00_weight=1.0), and the Haar detail
+split (haar=True: smooth/rough validate no regression away from the pure
+elastic limit, deep quantifies the win). The former GMG+adaptive arm was
+removed: measured inert on the deep pocket and the elastic-weight mechanism
+is slated for removal.
 """
 
 import argparse
@@ -38,7 +40,7 @@ import jax.numpy as jnp
 # Allow running this file directly from any directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import GridConfig, IntegrationScheme, PhysicsConfig
+from config import GridConfig, IntegrationScheme, PhysicsConfig, ShapeConfig
 from src.physics.elasticity import (
     boussinesq_cell_k0,
     boussinesq_detail_k,
@@ -47,9 +49,9 @@ from src.physics.elasticity import (
 )
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
+from src.physics.shapes import apply_fractal_roughness
 from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import (
-    adaptive_elastic_weight,
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     get_multigrid_levels,
@@ -81,6 +83,22 @@ def build_deep_state(X, Y, L: float, h_min: float = 1e-4, h_edge: float = 1e-3):
     pocket = h_min + (h_edge - h_min) * (R / a) ** 2
     bulk_rise = h_edge + (1.0 - h_edge) * (1.0 - jnp.exp(-(((R - a) / w_blend) ** 2)))
     return jnp.where(R < a, pocket, bulk_rise)
+
+
+def build_rough_deep_state(
+    X, Y, L: float, key, h_min: float = 1e-4, h_edge: float = 1e-3
+):
+    """Deep pocket + fractal roughness (production's own spectral generator,
+    Hurst-exponent PSD, band-limited to protect the Reynolds equation; RMS
+    normalized to roughness_amp = 10% of h_edge). The asperities create a
+    heterogeneous conductivity field with strong within-block contrast --
+    the closest static proxy to the production deep-impact contact
+    (run_01900a). Isolated sub-h_min pinch-offs are floored at 1e-5 (the
+    asperity-contact state: fluid diagonal -> 0, maximally elastic)."""
+    h = build_deep_state(X, Y, L, h_min, h_edge)
+    rough_cfg = ShapeConfig(add_roughness=True, roughness_amp=0.1 * h_edge)
+    h = apply_fractal_roughness(h, X, Y, rough_cfg, key)
+    return jnp.maximum(h, 1e-5)
 
 
 def build_hertz_pressure(X, Y, L: float, a: float, target_load: float) -> jnp.ndarray:
@@ -192,9 +210,10 @@ def solve_pressure_benchmark(
 
 
 def run_benchmark(
-    num_runs: int = 10,
+    num_runs: int = 5,
     out_file: str = "benchmarks/gmg_scaling_benchmark.csv",
     grids=None,
+    rough_seed: int = 0,
 ):
     grid_sizes = (
         grids if grids is not None else [128, 256, 512, 1024, 2048, 4096, 8192, 16384]
@@ -244,6 +263,7 @@ def run_benchmark(
             x, X, Y = make_grid(N, L)
             h_smooth = build_smooth_state(X, Y)
             h_deep = build_deep_state(X, Y, L)
+            h_rough = build_rough_deep_state(X, Y, L, jax.random.PRNGKey(rough_seed))
             p_bump = build_hertz_pressure(X, Y, L, L / 5.0, float(cfg.target_load))
             # Elastic-memory seed: full float64 arithmetic, exactly like the
             # production w_old = compute_deformation(p, k_fft) (the padded-FFT
@@ -255,29 +275,27 @@ def run_benchmark(
             states = [
                 ("smooth", h_smooth),
                 ("deep", h_deep),
+                ("rough", h_rough),
+            ]
+
+            # Preconditioner variants, identical across states: unconditioned
+            # baseline, legacy GMG (k00_weight=1.0 exact diagonal), and the
+            # Haar detail split. The adaptive elastic weight arm was removed:
+            # measured inert on the deep pocket (26/27, 36/39 -- identical to
+            # legacy GMG) and the weight mechanism is slated for removal.
+            variants = [
+                ("None", False, False),
+                ("GMG", True, False),
+                ("GMG+haar", True, True),
             ]
 
             for state_name, h_old in states:
                 p_guess = jnp.zeros_like(h_old)
 
-                # Unconditioned baseline + legacy GMG; the adaptive elastic
-                # weight only matters where elasticity dominates (deep arm);
-                # the Haar detail split is compared on both states (smooth =
-                # no-regression check, deep = the win).
-                variants = [
-                    ("None", 1.0, False, False),
-                    ("GMG", 1.0, True, False),
-                    ("GMG+haar", 1.0, True, True),
-                ]
-                if state_name == "deep":
-                    variants.append(
-                        ("GMG+adaptive", adaptive_elastic_weight(N), True, False)
-                    )
-
-                for precond_label, k00_weight, use_gmg, haar in variants:
-                    # Warm-up (forces JIT compilation; GMG and GMG+adaptive
-                    # share one executable -- the weight is a traced scalar;
-                    # GMG+haar is a static flag and compiles its own program)
+                for precond_label, use_gmg, haar in variants:
+                    # Warm-up (forces JIT compilation; one executable per
+                    # variant -- haar is a static flag, so GMG+haar compiles
+                    # its own program)
                     t0_jit = time.perf_counter()
                     p0, pV, info0, infoV, v_new, res = solve_pressure_benchmark(
                         p_guess,
@@ -292,7 +310,6 @@ def run_benchmark(
                         grid_cfg,
                         use_gmg,
                         haar=haar,
-                        k00_weight=k00_weight,
                     )
                     jax.block_until_ready((p0, pV))
                     print(
@@ -325,7 +342,6 @@ def run_benchmark(
                             grid_cfg,
                             use_gmg,
                             haar=haar,
-                            k00_weight=k00_weight,
                         )
                         jax.block_until_ready((p0, pV))
                         total_time += time.perf_counter() - t0_run
@@ -354,7 +370,8 @@ def run_benchmark(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--num_runs", type=int, default=10)
+    parser.add_argument("--num_runs", type=int, default=5)
+    parser.add_argument("--rough_seed", type=int, default=0)
     parser.add_argument(
         "--out", type=str, default="benchmarks/gmg_scaling_benchmark.csv"
     )
@@ -366,5 +383,8 @@ if __name__ == "__main__":
     )
     run_args = parser.parse_args()
     run_benchmark(
-        num_runs=run_args.num_runs, out_file=run_args.out, grids=run_args.grids
+        num_runs=run_args.num_runs,
+        out_file=run_args.out,
+        grids=run_args.grids,
+        rough_seed=run_args.rough_seed,
     )

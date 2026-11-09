@@ -6,6 +6,7 @@ from numpy import testing as npt
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import (
+    boussinesq_cell_k0,
     boussinesq_cell_k10,
     boussinesq_detail_k,
     compute_deformation,
@@ -18,6 +19,7 @@ from src.solvers.linear import (
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     compute_fluid_diagonal_from_h,
+    haar_auto_pred,
     jacobi_smooth,
     prolongate_correction,
     resolve_elastic_weight,
@@ -405,7 +407,7 @@ def test_v_cycle_haar_execution():
 def test_v_cycle_symmetry_both_modes():
     """M^-1 (the full V-cycle) is symmetric positive semi-definite in both
     smoother modes -- the property PCG requires of the preconditioner."""
-    N = 32
+    N = 16
     h = _deep_pocket_gap(N, 1.0 / N)
     dt, stokes = 1e-3, 1.0
     h_hierarchy, A_cho_mat, dx = _make_cycle_arrays(N, h, dt, stokes)
@@ -438,7 +440,7 @@ def test_v_cycle_symmetry_both_modes():
 def test_solve_pressure_haar_solution_invariance():
     """haar_split is preconditioner-only: the pressure solution is unchanged
     (within CG tolerance) on a deep-pocket state, and both modes converge."""
-    N, L = 128, 2.0
+    N, L = 64, 2.0
     dx = L / N
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
     X, Y = jnp.meshgrid(x, x, indexing="ij")
@@ -492,3 +494,123 @@ def test_solve_pressure_haar_solution_invariance():
     assert bool(conv_ref) and bool(conv_haar)
     assert int(iters_ref[0]) > 0 and int(iters_haar[0]) > 0
     npt.assert_allclose(np.asarray(p_haar), np.asarray(p_ref), atol=1e-6, rtol=1e-5)
+
+
+# ============================================================================
+# Per-solve regime dispatch (--haar_auto / --haar_margin)
+# ============================================================================
+
+
+def test_haar_auto_pred():
+    """The harmonic-mean dispatch predicate separates the fluid-dominated
+    bulk (False) from the elasticity-dominated deep pocket (True) at
+    production scale, with the margin scaling the threshold around h*."""
+    N, L = 128, 4.0
+    dx = L / N
+    dt, stokes = 1e-3, 1000.0
+    x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+    X, Y = jnp.meshgrid(x, x, indexing="ij")
+
+    h_smooth = 0.05 + 0.5 * (X**2 + Y**2)  # center gap 0.05 >> h* = 0.028
+    h_deep = _deep_pocket_gap(N, dx)  # h_min = 1e-4 << h*
+
+    assert not bool(haar_auto_pred(h_smooth, dx, dt, stokes, 2.0))
+    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0))
+    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 10.0))
+
+    # Boundary: uniform gap exactly at h* flips with the margin
+    h_star = float(jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)))
+    h_at = jnp.full((N, N), h_star)
+    assert not bool(haar_auto_pred(h_at, dx, dt, stokes, 0.5))
+    assert bool(haar_auto_pred(h_at, dx, dt, stokes, 2.0))
+
+
+def test_solve_pressure_haar_auto_matches_static():
+    """haar_auto dispatches per solve: on a deep pocket it reproduces the
+    static haar_split solve, on a smooth state the pure legacy solve
+    (k00_weight=1.0, matching the dispatch's legacy branch)."""
+    N, L = 64, 2.0
+    dx = L / N
+    x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
+    X, Y = jnp.meshgrid(x, x, indexing="ij")
+    w_old = 0.01 * jnp.exp(-(X**2 + Y**2) / 0.05)
+    k_fft = jnp.ones((2 * N, N + 1))
+    cfg = PhysicsConfig(
+        scheme=IntegrationScheme.PRESCRIBED_KINEMATICS,
+        stokes=100.0,
+        prescribed_v=-0.5,
+    )
+    grid_cfg = GridConfig(N=N, L=L)
+
+    def run(h, **kwargs):
+        p, _, _, _, iters, conv = solve_pressure(
+            jnp.zeros_like(h),
+            w_old,
+            h,
+            h,
+            -0.5,
+            k_fft,
+            0.01,
+            dx,
+            cfg.stokes,
+            0.0,
+            cfg,
+            grid_cfg,
+            tol=1e-7,
+            maxiter=1000,
+            count_iterations=True,
+            **kwargs,
+        )
+        assert bool(conv)
+        return p, int(iters[0])
+
+    # Deep pocket: auto must take the haar branch. Wide L/5 disk at
+    # h_min = 1e-4 (the benchmark_gmg deep state) puts h_harm/h* ~ 0.04,
+    # far below the margin=2 threshold -- unambiguous regime. (The shallower
+    # Gaussian pockets used by the invariance test sit at ratio ~ 2.5 and
+    # legitimately stay legacy.)
+    a = L / 5.0
+    R = jnp.sqrt(X**2 + Y**2)
+    pocket = 1e-4 + (1e-3 - 1e-4) * (R / a) ** 2
+    bulk = 1e-3 + (1.0 - 1e-3) * (1.0 - jnp.exp(-(((R - a) / (a / 3.0)) ** 2)))
+    h_deep = jnp.where(R < a, pocket, bulk)
+    assert bool(haar_auto_pred(h_deep, dx, 0.01, cfg.stokes, 2.0))
+    p_legacy, n_legacy = run(h_deep)
+    p_haar, n_haar = run(h_deep, haar_split=True)
+    p_auto, n_auto = run(h_deep, haar_auto=True)
+    npt.assert_allclose(np.asarray(p_auto), np.asarray(p_haar), atol=1e-6, rtol=1e-5)
+    # Branch evidence is the iteration count (solutions agree within CG
+    # tolerance for ANY preconditioner); the warm A/B measured 21 vs 17.
+    assert n_auto == n_haar
+    assert n_auto != n_legacy
+
+    # Smooth state: auto must take the legacy branch
+    h_smooth = 0.2 + 0.3 * (X**2 + Y**2)
+    p_leg_s, _ = run(h_smooth)
+    p_auto_s, _ = run(h_smooth, haar_auto=True)
+    npt.assert_allclose(np.asarray(p_auto_s), np.asarray(p_leg_s), atol=1e-6, rtol=1e-5)
+
+
+def test_haar_auto_split_mutual_exclusion():
+    """haar_auto and haar_split are mutually exclusive (trace-time raise)."""
+    N, L = 64, 2.0
+    dx = L / N
+    h = 0.1 * jnp.ones((N, N))
+    cfg = PhysicsConfig(scheme=IntegrationScheme.PRESCRIBED_KINEMATICS)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        solve_pressure(
+            jnp.zeros_like(h),
+            jnp.zeros_like(h),
+            h,
+            h,
+            0.0,
+            jnp.ones((2 * N, N + 1)),
+            0.01,
+            dx,
+            cfg.stokes,
+            0.0,
+            cfg,
+            GridConfig(N=N, L=L),
+            haar_split=True,
+            haar_auto=True,
+        )

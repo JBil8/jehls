@@ -52,6 +52,11 @@ def make_chunk_step(
     # once so it enters solve_pressure as a static flag.
     haar_split = sim_cfg.haar_split
 
+    # Per-solve regime dispatch (mutually exclusive with haar_split,
+    # validated in solve_pressure); margin is a traced float.
+    haar_auto = sim_cfg.haar_auto
+    haar_margin = sim_cfg.haar_margin
+
     def scan_fn(state, X, Y, static_shape, k_fft, dense_elastic_matrix):
 
         @jax.checkpoint
@@ -95,6 +100,8 @@ def make_chunk_step(
                 delta_s=delta_s,
                 k00_weight=k00_weight,
                 haar_split=haar_split,
+                haar_auto=haar_auto,
+                haar_margin=haar_margin,
             )
 
             # =================================================================
