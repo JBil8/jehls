@@ -123,6 +123,7 @@ class PatternConfig:
         "use_cavitation",
         "count_iterations",
         "batch_solves",
+        "haar_split",
         "elastic_weight_factor",
     )
 )
@@ -141,5 +142,7 @@ class SimulationConfig:
     use_cavitation: bool = False  # cavitation flag
     count_iterations: bool = False  # per-solve CG diagnostics (unhashed, fwd-only)
     batch_solves: bool = False  # vmap the two CG solves (performance-only, unhashed)
+    haar_split: bool = False  # Haar detail-split GMG smoother/operator
+    # (preconditioner-only, unhashed; ignores elastic_weight_factor)
     elastic_weight_factor: float | None = None  # smoother K_00 weight; None =
     # adaptive max(1, 1 + 0.5*log2(N/256)) (unhashed, preconditioner-only)

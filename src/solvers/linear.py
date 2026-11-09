@@ -6,9 +6,10 @@ import jax.numpy as jnp
 from jax.scipy.sparse.linalg import cg
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig
-from src.constants import OMEGAS_SRJ_M3, PTS_NEAR_CONTACT
+from src.constants import OMEGAS_CHEB_M3, OMEGAS_SRJ_M3, PTS_NEAR_CONTACT
 from src.physics.elasticity import (
     boussinesq_cell_k0,
+    boussinesq_detail_k,
     compute_deformation,
     precompute_elastic_kernels,
 )
@@ -102,6 +103,8 @@ def jacobi_smooth(
     stokes: float,
     K_00: float,
     omegas: jnp.ndarray,
+    haar: bool = False,
+    e_block: jnp.ndarray | None = None,
 ) -> jnp.ndarray:
     """Stationary weighted Jacobi smoother using diagonal elasticity (K_00)
     and the exact fluid operator.
@@ -111,6 +114,31 @@ def jacobi_smooth(
     gradients and divergence as one fused elementwise chain reading ``h_pad``
     and ``e``. Memory-traffic-equivalent to the baseline smoother on GPU --
     materializing precomputed face arrays here would defeat kernel fusion.
+
+    ``haar=True`` activates the Haar detail-split variant (D-orthogonal
+    detail smoother, theta = 0): the elastic term acts only on the 2x2-block
+    detail (a block-mean pressure has non-zero net force and a long-range
+    1/r deflection field, so its elastic response is NOT local and belongs
+    on the coarser level), and the step is scaled by the per-block
+    D-orthogonal detail inverse
+
+        W g = D^-1 ( g - P ( R(D^-1 g) / R(D^-1) ) ),
+
+    where D^-1 is hoisted per call. Properties (exact for any gap profile):
+    R(W g) = 0 -- updates never touch the 2x2 block means, so the coarse
+    correction e_fine passed via ``e_block`` survives every sweep; W P = 0;
+    D W = I - P w^T is symmetric PSD and D^(1/2) W D^(1/2) is a per-block
+    orthogonal projector (eigenvalues {0, 1, 1, 1}), hence
+    0 <= W <= D^-1 and lambda(W L~) <= lambda(D^-1 L~) <= 2 unconditionally.
+    ``K_00`` is then the Haar detail stiffness ``boussinesq_detail_k(dx)``
+    (self-influence minus edge-neighbor influence), not the plain
+    self-influence.
+
+    ``e_block`` is the loop-invariant 2x2 block mean of ``e`` (R(W g) = 0
+    preserves it across sweeps): None in pre-smoothing (e starts at 0, so
+    the block mean is identically zero and the elastic term uses e_val
+    directly), ``e_fine`` in post-smoothing (the block mean is e_fine, so
+    the elastic term uses e_val - e_fine).
     """
     h_pad = jnp.pad(h, 1, mode="constant")
     h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
@@ -122,7 +150,13 @@ def jacobi_smooth(
         jnp.maximum(2.0 * h[:, -1] - h[:, -2], 0.5 * h[:, -1])
     )
 
-    D = K_00 + compute_fluid_diagonal_from_h(h, dt, dx, stokes)
+    fluid_diag = compute_fluid_diagonal_from_h(h, dt, dx, stokes)
+    inv_D = 1.0 / (K_00 + fluid_diag)
+
+    # Loop-invariant coarse D^-1 (one restriction per call instead of per
+    # sweep); R(D^-1) > 0 everywhere since K_00 > 0.
+    if haar:
+        inv_D_coarse = restrict_residual(inv_D)
 
     def body_fun(e_val, omega):
         h3_pad = h_pad**3
@@ -151,8 +185,19 @@ def jacobi_smooth(
         dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
 
         fluid_div = (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
-        A_e = K_00 * e_val - dt * stokes * fluid_div
-        e_next = e_val + omega * (r - A_e) / D
+
+        if haar:
+            # R(W g) == 0 preserves the initial 2x2 block mean e_block across
+            # sweeps, so the detail component is e_val - e_block throughout.
+            e_detail = e_val if e_block is None else (e_val - e_block)
+            A_e = K_00 * e_detail - dt * stokes * fluid_div
+            g = r - A_e
+            t = inv_D * g
+            W_g = t - inv_D * prolongate_correction(restrict_residual(t) / inv_D_coarse)
+            e_next = e_val + omega * W_g
+        else:
+            A_e = K_00 * e_val - dt * stokes * fluid_div
+            e_next = e_val + omega * inv_D * (r - A_e)
         return e_next, None
 
     e_final, _ = jax.lax.scan(body_fun, e, omegas)
@@ -246,15 +291,41 @@ def v_cycle(
     level: int = 0,
     max_levels: int = 4,
     k00_weight: float = 1.0,
+    haar: bool = False,
+    k_el: tuple | None = None,
 ) -> jnp.ndarray:
     """Geometric-MG V-cycle. ``k00_weight`` scales the smoother's elastic
     diagonal (K_00 self-influence) at every level; 1.0 is the exact diagonal
     (legacy), >1 empirically compensates the elasticity-dominated deep bins
-    on fine grids. Preconditioner-side only: solutions are unchanged."""
+    on fine grids. Preconditioner-side only: solutions are unchanged.
+
+    ``haar=True`` switches every intermediate level (above the Cholesky base
+    grid) to the Haar detail-split smoother: the intermediate operator's
+    elastic term acts only on the 2x2-block detail with the level-dependent
+    detail stiffness K_el(dx_l) ~ 0.504*dx_l, and the smoother step is scaled
+    by the per-block D-orthogonal detail inverse W (see ``jacobi_smooth``),
+    which produces exact zero-block-mean updates. Smooth (block-mean) error
+    components are therefore never touched at level l -- 100% of the smooth
+    residual passes down the V-cycle to the exact coarse solve, instead of
+    being amplified by the K_00 diagonal as in the legacy cycle. The detail
+    sweeps use OMEGAS_CHEB_M3 (product-polynomial damping over the detail
+    band, bounded by lambda <= 2 unconditionally). ``k00_weight`` is ignored
+    in this mode (the adaptive law compensates exactly the coupling that the
+    projector now delegates to the coarse grid).
+
+    ``k_el``, when given, is a per-level tuple of precomputed detail
+    stiffnesses (hoisted out of the CG iteration path by ``solve_pressure``);
+    otherwise it is derived from ``dx_l`` at trace time.
+    """
 
     dx_l = dx_fine * (2**level)
     h_l = h_hierarchy[level]
-    K_00_l = k00_weight * boussinesq_cell_k0(dx_l)
+    if k_el is not None:
+        K_00_l = k_el[level]
+    elif haar:
+        K_00_l = boussinesq_detail_k(dx_l)
+    else:
+        K_00_l = k00_weight * boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
         N_c = r.shape[0]
@@ -262,19 +333,32 @@ def v_cycle(
         e_flat = jax.scipy.linalg.cho_solve((A_cho_mat, False), r.flatten())
         return e_flat.reshape((N_c, N_c))
 
-    # Pre-smooth
+    omegas_l = OMEGAS_CHEB_M3 if haar else OMEGAS_SRJ_M3
+
+    # Pre-smooth (starts at 0, so e_block is None and R(e) == 0 exactly)
     e = jacobi_smooth(
-        jnp.zeros_like(r), r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3
+        jnp.zeros_like(r),
+        r,
+        h_l,
+        dt,
+        dx_l,
+        stokes,
+        K_00_l,
+        omegas_l,
+        haar=haar,
+        e_block=None,
     )
 
-    # INEXACT but fast residual computation (diagonal elasticity only)
     fluid_div = reynolds_divergence_from_h(e, h_l, dx_l)
-    A_e = K_00_l * e - dt * stokes * fluid_div
-    res_l = r - A_e
+    if haar:
+        # R(e) == 0 holds exactly across the pre-smooth sweeps (zero-block-mean
+        # updates), so R(K_el * e) == 0 and only the fluid divergence restricts
+        res_coarse = restrict_residual(r + dt * stokes * fluid_div)
+    else:
+        # INEXACT but fast residual computation (diagonal elasticity only)
+        res_coarse = restrict_residual(r - (K_00_l * e - dt * stokes * fluid_div))
 
     # Restrict, Recurse, Prolongate
-    res_coarse = restrict_residual(res_l)
-
     e_coarse = v_cycle(
         res_coarse,
         h_hierarchy,
@@ -285,12 +369,24 @@ def v_cycle(
         level + 1,
         max_levels,
         k00_weight,
+        haar,
+        k_el,
     )
     e_fine = prolongate_correction(e_coarse)
 
-    # Post-smooth
-    e = e + e_fine
-    e = jacobi_smooth(e, r, h_l, dt, dx_l, stokes, K_00_l, OMEGAS_SRJ_M3[::-1])
+    # Post-smooth (e_fine is the invariant 2x2 block mean of e + e_fine)
+    e = jacobi_smooth(
+        e + e_fine,
+        r,
+        h_l,
+        dt,
+        dx_l,
+        stokes,
+        K_00_l,
+        omegas_l[::-1],
+        haar=haar,
+        e_block=e_fine,
+    )
 
     return e
 
@@ -304,6 +400,7 @@ def v_cycle(
         "use_cavitation",
         "count_iterations",
         "batch_solves",
+        "haar_split",
     ],
 )
 def solve_pressure(
@@ -326,6 +423,7 @@ def solve_pressure(
     pV_guess: jnp.ndarray | None = None,
     count_iterations: bool = False,
     batch_solves: bool = False,
+    haar_split: bool = False,
     delta_s: jnp.ndarray | None = None,
     k00_weight: float = 1.0,
 ):
@@ -368,6 +466,14 @@ def solve_pressure(
     # Pre-factorize the matrix and discard the dynamic boolean
     A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
+    # Haar detail stiffness per level, batched once per solve (level scalars
+    # are step- and iteration-invariant); None keeps the legacy K_00 path.
+    k_el_hierarchy = (
+        tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels))
+        if haar_split
+        else None
+    )
+
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
@@ -383,6 +489,8 @@ def solve_pressure(
             level=0,
             max_levels=max_levels,
             k00_weight=k00_weight,
+            haar=haar_split,
+            k_el=k_el_hierarchy,
         )
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)

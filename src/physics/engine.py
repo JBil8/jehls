@@ -48,6 +48,10 @@ def make_chunk_step(
     # law in the fine-grid N); direct solve_pressure callers keep 1.0.
     k00_weight = resolve_elastic_weight(sim_cfg.elastic_weight_factor, grid_cfg.N)
 
+    # Haar detail-split smoother/operator (preconditioner-only); resolved
+    # once so it enters solve_pressure as a static flag.
+    haar_split = sim_cfg.haar_split
+
     def scan_fn(state, X, Y, static_shape, k_fft, dense_elastic_matrix):
 
         @jax.checkpoint
@@ -90,6 +94,7 @@ def make_chunk_step(
                 batch_solves=sim_cfg.batch_solves,
                 delta_s=delta_s,
                 k00_weight=k00_weight,
+                haar_split=haar_split,
             )
 
             # =================================================================

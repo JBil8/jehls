@@ -16,10 +16,13 @@ Two gap states per grid size:
 The resolved crossover h* = (K_00*dx^2/(dt*stokes))^(1/3) is recorded per row.
 
 Preconditioner variants: unconditioned baseline, GMG with the legacy exact
-diagonal (k00_weight=1.0), and -- on the deep arm only -- GMG with the
-adaptive elastic weight (adaptive_elastic_weight(N)) so the benchmark
-quantifies whether the smoother knob pays where it matters. The weight is a
-traced scalar: the GMG and GMG+adaptive arms share one compiled program.
+diagonal (k00_weight=1.0), the Haar detail split (haar=True, applied on both
+states: smooth validates no regression in the fluid-dominated bulk, deep
+quantifies the elasticity-dominated win), and -- on the deep arm only -- GMG
+with the adaptive elastic weight (adaptive_elastic_weight(N)) so the
+benchmark quantifies whether the smoother knob pays where it matters. The
+weight is a traced scalar: the GMG and GMG+adaptive arms share one compiled
+program; GMG+haar is a static flag and compiles its own.
 """
 
 import argparse
@@ -38,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import GridConfig, IntegrationScheme, PhysicsConfig
 from src.physics.elasticity import (
     boussinesq_cell_k0,
+    boussinesq_detail_k,
     compute_deformation,
     precompute_elastic_kernels,
 )
@@ -94,7 +98,7 @@ def h_star_crossover(grid_cfg: GridConfig, dt: float, stokes: float) -> float:
     return (boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)) ** (1.0 / 3.0)
 
 
-@partial(jax.jit, static_argnames=["maxiter", "use_gmg", "grid_cfg"])
+@partial(jax.jit, static_argnames=["maxiter", "use_gmg", "haar", "grid_cfg"])
 def solve_pressure_benchmark(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -106,6 +110,7 @@ def solve_pressure_benchmark(
     cfg: PhysicsConfig,
     grid_cfg: GridConfig,
     use_gmg: bool,
+    haar: bool = False,
     k00_weight: float = 1.0,
     tol: float = 1e-7,
     maxiter: int = 1000,
@@ -134,6 +139,14 @@ def solve_pressure_benchmark(
             jnp.cbrt(jnp.maximum(h3, 0.0)) for h3 in h3_hierarchy[1:]
         )
 
+        # Haar detail stiffness per level, batched once per solve (same
+        # hoisting as production solve_pressure); None keeps the legacy path.
+        k_el_hierarchy = (
+            tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(multigrid_levels))
+            if haar
+            else None
+        )
+
         def M_op(x):
             return v_cycle(
                 x,
@@ -145,6 +158,8 @@ def solve_pressure_benchmark(
                 level=0,
                 max_levels=multigrid_levels,
                 k00_weight=k00_weight,
+                haar=haar,
+                k_el=k_el_hierarchy,
             )
 
     else:
@@ -231,14 +246,23 @@ def run_benchmark(
                 p_guess = jnp.zeros_like(h_old)
 
                 # Unconditioned baseline + legacy GMG; the adaptive elastic
-                # weight only matters where elasticity dominates (deep arm).
-                variants = [("None", 1.0, False), ("GMG", 1.0, True)]
+                # weight only matters where elasticity dominates (deep arm);
+                # the Haar detail split is compared on both states (smooth =
+                # no-regression check, deep = the win).
+                variants = [
+                    ("None", 1.0, False, False),
+                    ("GMG", 1.0, True, False),
+                    ("GMG+haar", 1.0, True, True),
+                ]
                 if state_name == "deep":
-                    variants.append(("GMG+adaptive", adaptive_elastic_weight(N), True))
+                    variants.append(
+                        ("GMG+adaptive", adaptive_elastic_weight(N), True, False)
+                    )
 
-                for precond_label, k00_weight, use_gmg in variants:
+                for precond_label, k00_weight, use_gmg, haar in variants:
                     # Warm-up (forces JIT compilation; GMG and GMG+adaptive
-                    # share one executable -- the weight is a traced scalar)
+                    # share one executable -- the weight is a traced scalar;
+                    # GMG+haar is a static flag and compiles its own program)
                     t0_jit = time.perf_counter()
                     p0, pV, info0, infoV, v_new, res = solve_pressure_benchmark(
                         p_guess,
@@ -251,6 +275,7 @@ def run_benchmark(
                         cfg,
                         grid_cfg,
                         use_gmg,
+                        haar=haar,
                         k00_weight=k00_weight,
                     )
                     jax.block_until_ready((p0, pV))
@@ -282,6 +307,7 @@ def run_benchmark(
                             cfg,
                             grid_cfg,
                             use_gmg,
+                            haar=haar,
                             k00_weight=k00_weight,
                         )
                         jax.block_until_ready((p0, pV))

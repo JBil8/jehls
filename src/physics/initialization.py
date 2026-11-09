@@ -143,6 +143,9 @@ def run_initialization_phase(
     # Smoother K_00 weight, same resolution as the chunk loop (None = adaptive)
     k00_weight = resolve_elastic_weight(sim_cfg.elastic_weight_factor, grid_cfg.N)
 
+    # Haar detail-split smoother/operator, same resolution as the chunk loop
+    haar_split = sim_cfg.haar_split
+
     if dense_elastic_matrix is None:
         multigrid_levels = get_multigrid_levels(grid_cfg)
         n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
@@ -199,6 +202,7 @@ def run_initialization_phase(
             batch_solves=sim_cfg.batch_solves,
             delta_s=delta_s,
             k00_weight=k00_weight,
+            haar_split=haar_split,
         )
 
         w_new = compute_deformation(p_new, k_fft)

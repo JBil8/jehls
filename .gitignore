@@ -33,3 +33,6 @@ AGENTS.md
 *.png
 
 
+
+# scratch (harness caches)
+scratch/

@@ -33,7 +33,12 @@ plt.rcParams.update(
     }
 )
 
-COLORS = {"None": "#7F7F7F", "GMG": "#0072B2", "GMG+adaptive": "#D55E00"}
+COLORS = {
+    "None": "#7F7F7F",
+    "GMG": "#0072B2",
+    "GMG+adaptive": "#D55E00",
+    "GMG+haar": "#009E73",
+}
 
 
 def load_gmg_csv(path):

@@ -13,6 +13,36 @@ def boussinesq_cell_k0(dx: float) -> float:
     return (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
 
+def boussinesq_cell_k10(dx: float) -> float:
+    """Edge-neighbor cell integral of the Love kernel (NO 2/pi^2 prefactor),
+    same convention as the raw 4*dx*ln(1+sqrt(2)) self-influence.
+
+    Exact corner combination of the Love antiderivative
+    f(x,y) = x*ln(y+r) + y*ln(x+r) over the cell centered at (dx, 0),
+    spanning [dx/2, 3dx/2] x [-dx/2, dx/2]. Equals ~1.03805*dx.
+    """
+    a = dx / 2.0
+
+    def f_love(x_val, y_val):
+        r = jnp.sqrt(x_val**2 + y_val**2)
+        return x_val * jnp.log(y_val + r) + y_val * jnp.log(x_val + r)
+
+    return f_love(3.0 * a, a) - f_love(a, a) - f_love(3.0 * a, -a) + f_love(a, -a)
+
+
+def boussinesq_detail_k(dx: float) -> float:
+    """Elastic stiffness of the Haar detail (2x2-block-oscillatory) subspace,
+    scaled by the 2/pi^2 prefactor: (2/pi^2)*(K00_raw - K10_raw) ~= 0.50406*dx.
+
+    A pressure detail whose average over every 2x2 block vanishes has zero net
+    force, so its long-range 1/r deflection field cancels (quadrupole ~ 1/r^3):
+    the response is genuinely local and the neighboring cell's deflection
+    subtracts from the self-influence. The orthogonal block-mean component is
+    long-range and belongs on the coarser multigrid level.
+    """
+    return boussinesq_cell_k0(dx) - (2.0 / jnp.pi**2) * boussinesq_cell_k10(dx)
+
+
 def elastic_green_space(N: int, dx: float) -> jnp.ndarray:
     """Real-space Love cell-integral Green's function on the (2N, 2N) padded
     grid, WITHOUT the 2/pi^2 prefactor (applied downstream in
