@@ -4,9 +4,9 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=128G
+#SBATCH --mem=64G
 #SBATCH --gres=gpu:1
-#SBATCH --time=03:00:00
+#SBATCH --time=02:00:00
 #SBATCH --output=benchmarks/mem_scale_%j.out
 
 module purge
@@ -73,19 +73,27 @@ measure_one_logged() {
 # INERTIAL also solves two CG lanes per step, so both schemes share the same
 # program memory shape (and benchmark_memory_ad.py hardcodes the impact
 # objective regardless of --scenario, so a scheme sweep would only duplicate).
+# The per-part program-level sweeps (benchmark_memory_ad.py fwd/grad) were
+# retired: the device peak of the fwd run equals their fwd case, the AD
+# program dominates opt_impact's cumulative peak, and the grad program temps
+# still enter the chunk calibration below. If a top-end fwd run OOMs,
+# diagnose it one-off with
+#   uv run python benchmarks/benchmark_memory_ad.py --part fwd --N <N>
+# which prints the program-level XLA temp (buffer assignment) BEFORE
+# executing, separating a hard VRAM wall from workspace/allocator overhead.
 #   impact_fwd      : forward-only inertial impact through main.py (real fwd
-#                     peak: init phase + recorder + chunk program)
+#                     peak: init phase + recorder + chunk program). N >= 4096
+#                     keeps the coarsest grid at 128, so the dense-setup
+#                     transient is N-independent there; 8192 validates the
+#                     flattened scaling, 16384 is expected to OOM on the
+#                     80 GiB h100 (production 16384 runs on b200).
 #   opt_impact      : inverse design, fwd+grad in ONE process (realistic
 #                     cumulative optimize.py peak); N <= 2048 because the
 #                     compile time of the unrolled AD program becomes
 #                     prohibitive at the top end
-#   mem_ad fwd/grad : program-level XLA temp/args/out (deterministic buffer
-#                     assignment, no ~640 MiB CUDA-context floor) plus the
-#                     nvidia-smi peak, one part per process for a clean
-#                     device peak
 #   mem_ad_chunk_cal: chunk-size calibration (see the comment at its section)
 
-FRONT_N=(128 256 512 1024 2048 4096)
+FRONT_N=(128 256 512 1024 2048 4096 8192 16384)
 OPT_N=(128 256 512 1024 2048)
 CAL_N=1024
 
@@ -122,40 +130,6 @@ for N in "${OPT_N[@]}"; do
         --NT_total 100 \
         --base_dir $SCRATCH_DIR/results \
         --chunk_size 50)"
-done
-
-for N in "${OPT_N[@]}"; do
-    LOG="$sweep_dir/mem_ad_impact_${N}_fwd.log"
-    printf "mem_ad_impact_fwd | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
-        --scenario impact \
-        --scheme inertial \
-        --stokes 1000.0 \
-        --shape_type axisymmetric \
-        --dt 0.001 \
-        --L 4.0 \
-        --N $N \
-        --NT_ini 2 \
-        --NT_total 100 \
-        --base_dir $SCRATCH_DIR/results \
-        --chunk_size 50 \
-        --part fwd)"
-done
-
-for N in "${OPT_N[@]}"; do
-    LOG="$sweep_dir/mem_ad_impact_${N}_grad.log"
-    printf "mem_ad_impact_grad | %s | %s\n" "$N" "$(measure_one_logged "$LOG" uv run python benchmarks/benchmark_memory_ad.py \
-        --scenario impact \
-        --scheme inertial \
-        --stokes 1000.0 \
-        --shape_type axisymmetric \
-        --dt 0.001 \
-        --L 4.0 \
-        --N $N \
-        --NT_ini 2 \
-        --NT_total 100 \
-        --base_dir $SCRATCH_DIR/results \
-        --chunk_size 50 \
-        --part grad)"
 done
 
 # Chunk-size calibration for the AD program. The loss wraps one chunk in

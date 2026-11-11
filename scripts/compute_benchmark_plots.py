@@ -7,9 +7,10 @@ same preconditioner colors. Non-converged arms (the unconditioned baseline
 at large N) are dropped from the plots. Figure 2: hardware comparison from
 the benchmark_hardware CSVs (skipped when absent). Figure 3: memory scaling
 from a memory_profile.sh sweep log — device peak VRAM (fwd run and
-one-process fwd+grad) plus the program-level XLA temp of the AD extension
-(skipped when absent; copy the SLURM mem_scale_<job>.out to
-benchmarks/mem_scale.out).
+one-process fwd+grad); when the log also contains program-level rows
+(mem_ad_impact_fwd/grad sweeps, now retired — see the sweep header), a
+second panel plots the XLA temp of the AD extension (skipped when absent;
+copy the SLURM mem_scale_<job>.out to benchmarks/mem_scale.out).
 
 Usage: uv run python scripts/compute_benchmark_plots.py [--csv PATH]
     [--out PATH] [--mem-log PATH] [--mem-png PATH]

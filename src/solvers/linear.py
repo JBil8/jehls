@@ -249,17 +249,34 @@ def build_elastic_kernel_hierarchy(
     )
 
 
+# Columns per FFT batch when probing the identity in build_dense_elastic_matrix:
+# bounds the setup transient (only one batch of (2n, 2n)-padded FFT
+# intermediates is live at a time) at the cost of a few sequential passes.
+DENSE_PROBE_BATCH = 1024
+
+
 def build_dense_elastic_matrix(
     k_fft_coarsest: jnp.ndarray, n_coarsest: int
 ) -> jnp.ndarray:
-    """Exact dense elastic operator on the coarsest grid (vmap-over-identity)."""
+    """Exact dense elastic operator on the coarsest grid (vmap-over-identity).
+
+    The identity is probed in column batches of ``DENSE_PROBE_BATCH`` so only
+    one batch of (2n, 2n)-padded FFT intermediates is live at a time; a full
+    vmap over all n^2 columns materializes ~4 of them concurrently
+    (~35 GB transient at n_coarsest=128). Small grids fit in one batch and
+    keep the single-shot vmap. Per-column arithmetic is identical, so the
+    built matrix matches the full-vmap result up to FFT round-off.
+    """
 
     def apply_elastic_flat(p_flat):
         p_2d = p_flat.reshape((n_coarsest, n_coarsest))
         return compute_deformation(p_2d, k_fft_coarsest).flatten()
 
     n_sq = n_coarsest * n_coarsest
-    return jax.vmap(apply_elastic_flat)(jnp.eye(n_sq)).T
+    eye = jnp.eye(n_sq)
+    if n_sq <= DENSE_PROBE_BATCH:
+        return jax.vmap(apply_elastic_flat)(eye).T
+    return jax.lax.map(apply_elastic_flat, eye, batch_size=DENSE_PROBE_BATCH).T
 
 
 def build_dense_fluid_matrix(
