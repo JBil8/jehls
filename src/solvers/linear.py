@@ -221,22 +221,13 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
 def haar_auto_pred(
     h_eval: jnp.ndarray, dx: float, dt: float, stokes: float, margin: float
 ) -> jnp.ndarray:
-    """Per-solve dispatch predicate: switch to the Haar detail-split
-    preconditioner when the global harmonic mean of the gap is below
-    ``margin * h*``.
-
-    The harmonic mean of h^3 is dominated by the thinnest region (a localized
-    contact pocket covering a small area fraction still drags it to ~h_min),
-    so it cleanly separates the fluid-dominated bulk from the
-    elasticity-dominated deep phase where the Haar split pays. ``h*`` uses
-    the weight-1.0 K_00 self-influence (consistent with the legacy branch of
-    the dispatch, which runs the pure K_00 diagonal). Traced scalar: both
-    branches share one compiled program and ``jax.lax.cond`` selects at
-    runtime.
-    """
-    h_harm = jnp.cbrt(1.0 / jnp.mean(1.0 / jnp.maximum(h_eval**3, 1e-30)))
+    """Activates the Haar detail split when the physical elasticity-dominated
+    contact patch area exceeds a macroscopic footprint (r >= ~0.3 in contact units)."""
     h_star = jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes))
-    return h_harm < margin * h_star
+    # Integrated dimensionless contact area: sum(mask) * dx^2
+    elastic_area = jnp.sum(h_eval < margin * h_star) * (dx**2)
+    # 0.32 corresponds exactly to 2% of L=4 (i.e. a disk of radius r ~= 0.32)
+    return elastic_area > 0.32
 
 
 def build_elastic_kernel_hierarchy(
