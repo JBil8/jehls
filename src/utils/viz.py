@@ -3,7 +3,6 @@ import sys
 
 import h5py
 import jax
-import jax.numpy as jnp
 import matplotlib.colors as mpcolors
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,11 +12,9 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-from src.physics.elasticity import (
-    compute_deformation,
-    elastic_green_space,
-    precompute_elastic_kernels,
-)
+from config import GridConfig, PatternConfig, PatternType, ShapeConfig, ShapeType
+from src.physics.initialization import setup_domain
+from src.physics.shapes import compute_dynamic_shape
 from src.utils.cli import get_parser, setup_run_env
 
 jax.config.update("jax_enable_x64", True)
@@ -63,21 +60,50 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
 
         p_snapshots = f["p_snapshots"][:]
         h_snapshots = f["h_snapshots"][:]
+        x_shift = f["x_shift"][:]
 
-    # Elastic deformation is computed from the stored pressure via the
-    # Boussinesq operator -- exactly what the engine evaluates -- instead of
-    # the subtractive h - shape - D reconstruction, which silently leaves a
-    # roughness residue whenever the regenerated topography does not match
-    # the run bit-for-bit (seed is unhashed; roughness code drift; legacy runs).
-    n = len(x)
+        # Deterministic topography for the subtractive deformation
+        # reconstruction. The gap obeys h = D + shape + w with shape = base
+        # geometry + roughness + pattern (at the recorded x_shift), all
+        # regenerated from the run parameters stored in the h5 attributes --
+        # no elastic FFT in the plotting path (O(N^2) memory at any N). The
+        # plotted deformation is the pure macroscopic w: pattern and
+        # roughness are removed exactly (validated to machine precision
+        # against the Boussinesq FFT on run_01900a). Caveat: runs whose
+        # shape code drifted since execution, or pre-attribute legacy files,
+        # leave a topography residue in the curve.
+        d_cfg = ShapeConfig()
+        p_cfg = PatternConfig()
+        a = f.attrs
+        grid_cfg = GridConfig(N=len(x), L=float(a.get("grid_L", args.L)))
+        shape_cfg = ShapeConfig(
+            shape_type=ShapeType(a.get("shape_shape_type", d_cfg.shape_type.value)),
+            n=float(a.get("shape_n", d_cfg.n)),
+            aspect_ratio=float(a.get("shape_aspect_ratio", d_cfg.aspect_ratio)),
+            add_roughness=bool(a.get("shape_add_roughness", d_cfg.add_roughness)),
+            roughness_amp=float(a.get("shape_roughness_amp", d_cfg.roughness_amp)),
+            A_lobs=float(a.get("shape_A_lobs", d_cfg.A_lobs)),
+            n_lobs=int(a.get("shape_n_lobs", d_cfg.n_lobs)),
+        )
+        pattern_cfg = PatternConfig(
+            pattern_enable=bool(a.get("pattern_pattern_enable", p_cfg.pattern_enable)),
+            pattern_type=PatternType(
+                a.get("pattern_pattern_type", p_cfg.pattern_type.value)
+            ),
+            pattern_amp=float(a.get("pattern_pattern_amp", p_cfg.pattern_amp)),
+            pattern_width=float(a.get("pattern_pattern_width", p_cfg.pattern_width)),
+            wavelength=float(a.get("pattern_wavelength", p_cfg.wavelength)),
+            start_x=float(a.get("pattern_start_x", p_cfg.start_x)),
+            phase_shift=float(a.get("pattern_phase_shift", p_cfg.phase_shift)),
+            angle=float(a.get("pattern_angle", p_cfg.angle)),
+            n_spiral=int(a.get("pattern_n_spiral", p_cfg.n_spiral)),
+            ring_radius=float(a.get("pattern_ring_radius", p_cfg.ring_radius)),
+        )
+        _x, X, Y, _base_shape, static_shape, _k_fft_unused = setup_domain(
+            grid_cfg, shape_cfg, jax.random.PRNGKey(int(f.attrs.get("sim_seed", 0)))
+        )
+
     dx = x[1] - x[0]
-    if n <= 4096:
-        k_fft = precompute_elastic_kernels(n, dx)
-    else:
-        # Float64 padded FFTs would need ~25 GB at N=16384; build the kernel
-        # once and downcast (complex64) for plotting-grade precision.
-        k_fft = jnp.fft.rfft2(elastic_green_space(n, dx).astype(jnp.float32))
-    p_dtype = jnp.float32 if k_fft.dtype == jnp.complex64 else jnp.float64
 
     n_scalars = len(t)
     n_grids = len(p_snapshots)
@@ -136,9 +162,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         # Map grid index back to scalar index to get the correct timestamp
         idx_scalar = grid_scalar_indices[idx_grid]
 
-        w = compute_deformation(
-            np.asarray(p_snapshots[idx_grid]).astype(p_dtype), k_fft
+        # Gap snapshots are end-of-step fields while the recorded D is
+        # start-of-step: pair with the next step's D to avoid the v*dt offset
+        d_end = D[min(idx_scalar + 1, n_scalars - 1)]
+        shape_l = compute_dynamic_shape(
+            X, Y, static_shape, x_shift[idx_scalar], pattern_cfg
         )
+        w = h_snapshots[idx_grid] - d_end - shape_l
         deformation = np.asarray(w)[:, mid]
 
         axs2[0].plot(
@@ -246,7 +276,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         extent=extent,
         origin="lower",
         cmap="plasma",
-        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=1),
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
     )
 
     # # Generate spatial grid for quiver
