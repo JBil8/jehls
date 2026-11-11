@@ -475,21 +475,29 @@ def test_solve_pressure_haar_solution_invariance():
 
 
 def test_haar_auto_pred():
-    """The harmonic-mean dispatch predicate separates the fluid-dominated
-    bulk (False) from the elasticity-dominated deep pocket (True) at
-    production scale, with the margin scaling the threshold around h*."""
+    """The area dispatch predicate separates the fluid-dominated bulk
+    (False) from a macroscopic elasticity-dominated patch (True), while a
+    deep but microscopic pocket stays legacy: the patch must exceed a disk
+    of radius r_contact (default 0.32, order-1 in contact units and hence
+    independent of the domain size L). margin scales the h* mask depth."""
     N, L = 128, 4.0
     dx = L / N
     dt, stokes = 1e-3, 1000.0
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
     X, Y = jnp.meshgrid(x, x, indexing="ij")
+    R = jnp.sqrt(X**2 + Y**2)
 
     h_smooth = 0.05 + 0.5 * (X**2 + Y**2)  # center gap 0.05 >> h* = 0.028
-    h_deep = _deep_pocket_gap(N, dx)  # h_min = 1e-4 << h*
+    h_deep = _deep_pocket_gap(N, dx)  # h_min = 1e-4 << h*, masked radius ~0.035
+    h_deep_disk = jnp.where(R < 0.5, 1e-4, 1.0)  # patch area pi*0.25 = 0.785
 
     assert not bool(haar_auto_pred(h_smooth, dx, dt, stokes, 2.0))
-    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0))
-    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 10.0))
+    assert bool(haar_auto_pred(h_deep_disk, dx, dt, stokes, 2.0))
+    assert bool(haar_auto_pred(h_deep_disk, dx, dt, stokes, 10.0))
+    # Deep but microscopic: below the patch-radius threshold -> legacy.
+    assert not bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0))
+    # A tiny r_contact admits microscopic pockets.
+    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0, r_contact=0.01))
 
     # Boundary: uniform gap exactly at h* flips with the margin
     h_star = float(jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)))
@@ -539,9 +547,9 @@ def test_solve_pressure_dispatch_selection():
         return p, int(iters[0])
 
     # Deep pocket: wide L/5 disk at h_min = 1e-4 (the benchmark_gmg deep
-    # state) puts h_harm/h* ~ 0.04, far below the margin=2 threshold --
-    # unambiguous Haar regime. Tiny margin forces legacy, huge margin keeps
-    # Haar on any state.
+    # state) gives a sub-2h* patch area ~0.5-0.6, above the default
+    # pi*r_contact^2 = 0.32 threshold -- unambiguous Haar regime. Tiny margin
+    # forces legacy, huge margin keeps Haar on any state.
     a = L / 5.0
     R = jnp.sqrt(X**2 + Y**2)
     pocket = 1e-4 + (1e-3 - 1e-4) * (R / a) ** 2

@@ -219,15 +219,24 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
 
 
 def haar_auto_pred(
-    h_eval: jnp.ndarray, dx: float, dt: float, stokes: float, margin: float
+    h_eval: jnp.ndarray,
+    dx: float,
+    dt: float,
+    stokes: float,
+    margin: float,
+    r_contact: float = 0.32,
 ) -> jnp.ndarray:
     """Activates the Haar detail split when the physical elasticity-dominated
-    contact patch area exceeds a macroscopic footprint (r >= ~0.3 in contact units)."""
+    contact patch area exceeds a disk of radius ``r_contact`` (order-1 in
+    contact units, hence independent of the domain size L). ``margin``
+    scales the cell-level depth threshold: cells with ``h < margin * h*``
+    count as elasticity-dominated, with h* the cell-level fluid/elastic
+    stiffness balance. Caveat: h* ~ dx, so the measured patch area shrinks
+    under grid refinement at fixed physics (inherent to the cell-based h*)."""
     h_star = jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes))
     # Integrated dimensionless contact area: sum(mask) * dx^2
     elastic_area = jnp.sum(h_eval < margin * h_star) * (dx**2)
-    # 0.32 corresponds exactly to 2% of L=4 (i.e. a disk of radius r ~= 0.32)
-    return elastic_area > 0.32
+    return elastic_area > jnp.pi * r_contact**2
 
 
 def build_elastic_kernel_hierarchy(
@@ -437,6 +446,7 @@ def solve_pressure(
     count_iterations: bool = False,
     batch_solves: bool = False,
     haar_margin: float = 2.0,
+    r_contact: float = 0.32,
     delta_s: jnp.ndarray | None = None,
 ):
 
@@ -500,7 +510,7 @@ def solve_pressure(
     # correct but the runtime saving vanishes.
     def M_op(x):
         return jax.lax.cond(
-            haar_auto_pred(h_eval, dx, dt, stokes, haar_margin),
+            haar_auto_pred(h_eval, dx, dt, stokes, haar_margin, r_contact),
             lambda r: v_cycle(
                 r,
                 h_hierarchy,
