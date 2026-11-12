@@ -218,25 +218,27 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
     return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
 
 
-def haar_auto_pred(
-    h_eval: jnp.ndarray,
-    dx: float,
+def haar_level_pred(
+    h_l: jnp.ndarray,
+    dx_l: float,
     dt: float,
     stokes: float,
-    margin: float,
+    margin: float = 2.0,
     r_contact: float = 0.32,
 ) -> jnp.ndarray:
-    """Activates the Haar detail split when the physical elasticity-dominated
-    contact patch area exceeds a disk of radius ``r_contact`` (order-1 in
-    contact units, hence independent of the domain size L). ``margin``
-    scales the cell-level depth threshold: cells with ``h < margin * h*``
-    count as elasticity-dominated, with h* the cell-level fluid/elastic
-    stiffness balance. Caveat: h* ~ dx, so the measured patch area shrinks
-    under grid refinement at fixed physics (inherent to the cell-based h*)."""
-    h_star = jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes))
-    # Integrated dimensionless contact area: sum(mask) * dx^2
-    elastic_area = jnp.sum(h_eval < margin * h_star) * (dx**2)
-    return elastic_area > jnp.pi * r_contact**2
+    """Per-level regime predicate: True when the elasticity-dominated
+    footprint on level l (h_l < margin * h*_l) exceeds a disk of radius
+    ``r_contact`` (order-1 in contact units, hence independent of the domain
+    size L). Because h*_l ~ dx_l = 2^l * dx, coarser levels automatically
+    transition to Haar earlier during approach while fine levels stay in
+    fast SRJ mode during late rebound peel-off -- the per-level generalization
+    of the former top-level dispatch (level-0 evaluation == the old
+    ``haar_auto_pred``). ``margin`` scales the cell-level depth threshold.
+    Caveat: h* ~ dx, so the measured patch area shrinks under grid refinement
+    at fixed physics (inherent to the cell-based h*)."""
+    h_star_l = jnp.cbrt(boussinesq_cell_k0(dx_l) * (dx_l**2) / (dt * stokes))
+    elastic_area_l = jnp.sum(h_l < margin * h_star_l) * (dx_l**2)
+    return elastic_area_l > jnp.pi * (r_contact**2)
 
 
 def build_elastic_kernel_hierarchy(
@@ -307,81 +309,99 @@ def build_dense_fluid_matrix(
 def v_cycle(
     r: jnp.ndarray,
     h_hierarchy: tuple,
-    A_cho_mat: jnp.ndarray,  # Expect only the factorized array
+    A_cho_mat: jnp.ndarray,
     dt: float,
     dx_fine: float,
     stokes: float,
     level: int = 0,
     max_levels: int = 4,
-    k00_weight: float = 1.0,
-    haar: bool = False,
-    k_el: tuple | None = None,
+    haar_hierarchy: tuple | None = None,
+    k_el_hierarchy: tuple | None = None,
+    k00_hierarchy: tuple | None = None,
 ) -> jnp.ndarray:
-    """Geometric-MG V-cycle. ``k00_weight`` scales the smoother's elastic
-    diagonal (K_00 self-influence) at every level; 1.0 is the exact diagonal
-    (legacy), >1 empirically compensates the elasticity-dominated deep bins
-    on fine grids. Preconditioner-side only: solutions are unchanged.
+    """Geometric-MG V-cycle with per-level regime dispatch between the legacy
+    K_00-diagonal smoother and the Haar detail-split smoother.
 
-    ``haar=True`` switches every intermediate level (above the Cholesky base
-    grid) to the Haar detail-split smoother: the intermediate operator's
-    elastic term acts only on the 2x2-block detail with the level-dependent
-    detail stiffness K_el(dx_l) ~ 0.504*dx_l, and the smoother step is scaled
-    by the per-block D-orthogonal detail inverse W (see ``jacobi_smooth``),
-    which produces exact zero-block-mean updates. Smooth (block-mean) error
-    components are therefore never touched at level l -- 100% of the smooth
-    residual passes down the V-cycle to the exact coarse solve, instead of
-    being amplified by the K_00 diagonal as in the legacy cycle. The detail
-    sweeps use OMEGAS_CHEB_M3 (product-polynomial damping over the detail
-    band, bounded by lambda <= 2 unconditionally). ``k00_weight`` is ignored
-    in this mode (the adaptive law compensates exactly the coupling that the
-    projector now delegates to the coarse grid).
+    Each intermediate level l (above the Cholesky base grid) carries its own
+    dispatch flag ``haar_hierarchy[l]`` and stiffness pair ``K_haar_l =
+    k_el_hierarchy[l]`` / ``K_legacy_l = k00_hierarchy[l]``:
 
-    ``k_el``, when given, is a per-level tuple of precomputed detail
-    stiffnesses (hoisted out of the CG iteration path by ``solve_pressure``);
-    otherwise it is derived from ``dx_l`` at trace time.
+    - legacy levels smooth with the SRJ-scheduled weighted Jacobi on the
+      exact elastic diagonal ``K_00(dx_l) = boussinesq_cell_k0(dx_l)``;
+    - Haar levels smooth with the D-orthogonal detail inverse W (see
+      ``jacobi_smooth``) and the detail stiffness
+      ``boussinesq_detail_k(dx_l) ~ 0.504*dx_l``: the intermediate operator's
+      elastic term acts only on the 2x2-block detail (a block-mean pressure
+      has non-zero net force and a long-range 1/r deflection field, so its
+      elastic response is NOT local and belongs on the coarser level), which
+      produces exact zero-block-mean updates. Smooth (block-mean) error
+      components are therefore never touched at that level -- 100% of the
+      smooth residual passes down the V-cycle to the exact coarse solve.
+      Detail sweeps use OMEGAS_CHEB_M3 (product-polynomial damping over the
+      detail band, bounded by lambda <= 2 unconditionally).
+
+    Mixed hierarchies are structurally sound: the Haar post-smoother's
+    ``e_block = e_fine`` invariant holds for any upstream coarse correction
+    (prolongation is piecewise constant and R(e_pre) = 0 from the Haar
+    pre-smooth), and each level's pre/post pair is self-adjoint within its
+    mode, so the composite M^-1 stays symmetric PSD for any flag assignment.
+    Since h*_l ~ dx_l, coarse levels trip the Haar criterion earlier than
+    fine levels -- the point of the per-level dispatch: intermediate grids
+    are elasticity-dominated while the fine grid still profits from the
+    cheap SRJ smoother.
+
+    Preconditioner-side only: solutions are unchanged.
     """
-
-    dx_l = dx_fine * (2**level)
-    h_l = h_hierarchy[level]
-    if k_el is not None:
-        K_00_l = k_el[level]
-    elif haar:
-        K_00_l = boussinesq_detail_k(dx_l)
-    else:
-        K_00_l = k00_weight * boussinesq_cell_k0(dx_l)
 
     if level == max_levels - 1:
         N_c = r.shape[0]
-        # Reconstruct the tuple using a static Python boolean
         e_flat = jax.scipy.linalg.cho_solve((A_cho_mat, False), r.flatten())
         return e_flat.reshape((N_c, N_c))
 
-    omegas_l = OMEGAS_CHEB_M3 if haar else OMEGAS_SRJ_M3
+    dx_l = dx_fine * (2**level)
+    h_l = h_hierarchy[level]
+    haar_l = haar_hierarchy[level]
+    K_haar_l = k_el_hierarchy[level]
+    K_legacy_l = k00_hierarchy[level]
 
-    # Pre-smooth (starts at 0, so e_block is None and R(e) == 0 exactly)
-    e = jacobi_smooth(
-        jnp.zeros_like(r),
-        r,
-        h_l,
-        dt,
-        dx_l,
-        stokes,
-        K_00_l,
-        omegas_l,
-        haar=haar,
-        e_block=None,
-    )
+    # 1. Pre-smooth + residual restriction (dispatched per level, O(1) graph size)
+    def pre_haar(r_in):
+        e_pre = jacobi_smooth(
+            jnp.zeros_like(r_in),
+            r_in,
+            h_l,
+            dt,
+            dx_l,
+            stokes,
+            K_haar_l,
+            OMEGAS_CHEB_M3,
+            haar=True,
+            e_block=None,
+        )
+        f_div = reynolds_divergence_from_h(e_pre, h_l, dx_l)
+        res_c = restrict_residual(r_in + dt * stokes * f_div)
+        return e_pre, res_c
 
-    fluid_div = reynolds_divergence_from_h(e, h_l, dx_l)
-    if haar:
-        # R(e) == 0 holds exactly across the pre-smooth sweeps (zero-block-mean
-        # updates), so R(K_el * e) == 0 and only the fluid divergence restricts
-        res_coarse = restrict_residual(r + dt * stokes * fluid_div)
-    else:
-        # INEXACT but fast residual computation (diagonal elasticity only)
-        res_coarse = restrict_residual(r - (K_00_l * e - dt * stokes * fluid_div))
+    def pre_legacy(r_in):
+        e_pre = jacobi_smooth(
+            jnp.zeros_like(r_in),
+            r_in,
+            h_l,
+            dt,
+            dx_l,
+            stokes,
+            K_legacy_l,
+            OMEGAS_SRJ_M3,
+            haar=False,
+            e_block=None,
+        )
+        f_div = reynolds_divergence_from_h(e_pre, h_l, dx_l)
+        res_c = restrict_residual(r_in - (K_legacy_l * e_pre - dt * stokes * f_div))
+        return e_pre, res_c
 
-    # Restrict, Recurse, Prolongate
+    e, res_coarse = jax.lax.cond(haar_l, pre_haar, pre_legacy, r)
+
+    # 2. Single recursive call (keeps XLA HLO graph strictly linear in max_levels!)
     e_coarse = v_cycle(
         res_coarse,
         h_hierarchy,
@@ -391,27 +411,44 @@ def v_cycle(
         stokes,
         level + 1,
         max_levels,
-        k00_weight,
-        haar,
-        k_el,
+        haar_hierarchy,
+        k_el_hierarchy,
+        k00_hierarchy,
     )
     e_fine = prolongate_correction(e_coarse)
 
-    # Post-smooth (e_fine is the invariant 2x2 block mean of e + e_fine)
-    e = jacobi_smooth(
-        e + e_fine,
-        r,
-        h_l,
-        dt,
-        dx_l,
-        stokes,
-        K_00_l,
-        omegas_l[::-1],
-        haar=haar,
-        e_block=e_fine,
-    )
+    # 3. Post-smooth (matching branch preserves exact V-cycle symmetry & SPD)
+    def post_haar(args):
+        e_in, e_f, r_in = args
+        return jacobi_smooth(
+            e_in + e_f,
+            r_in,
+            h_l,
+            dt,
+            dx_l,
+            stokes,
+            K_haar_l,
+            OMEGAS_CHEB_M3[::-1],
+            haar=True,
+            e_block=e_f,
+        )
 
-    return e
+    def post_legacy(args):
+        e_in, e_f, r_in = args
+        return jacobi_smooth(
+            e_in + e_f,
+            r_in,
+            h_l,
+            dt,
+            dx_l,
+            stokes,
+            K_legacy_l,
+            OMEGAS_SRJ_M3[::-1],
+            haar=False,
+            e_block=None,
+        )
+
+    return jax.lax.cond(haar_l, post_haar, post_legacy, (e, e_fine, r))
 
 
 @jax.named_scope("solve_pressure")
@@ -488,56 +525,36 @@ def solve_pressure(
     # Pre-factorize the matrix and discard the dynamic boolean
     A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
-    # Haar detail stiffness per level, batched once per solve (level scalars
-    # are step- and iteration-invariant); both dispatch branches need it.
-    k_el_hierarchy = tuple(
-        boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels)
-    )
-
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
 
-    # Production preconditioner: per-solve regime dispatch between the
-    # Haar detail-split smoother (elasticity-dominated steps) and the legacy
-    # K_00 diagonal (fluid-dominated steps). jax.lax.cond compiles both
-    # branches into one program and executes only the taken one; the criterion
-    # (haar_auto_pred) compares the global harmonic-mean gap against
-    # haar_margin * h*. The legacy branch runs the pure K_00 diagonal
-    # (k00_weight=1.0, no adaptive law) and the criterion's h* is consistent
-    # with that weight. NOTE: under --batch_solves the vmap-of-cond rule
-    # evaluates BOTH branches (select over batched outputs) -- results stay
-    # correct but the runtime saving vanishes.
+    k_el_hierarchy = tuple(
+        boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels - 1)
+    )
+    k00_hierarchy = tuple(
+        boussinesq_cell_k0(dx * (2**lvl)) for lvl in range(max_levels - 1)
+    )
+    haar_hierarchy = tuple(
+        haar_level_pred(
+            h_hierarchy[lvl], dx * (2**lvl), dt, stokes, haar_margin, r_contact
+        )
+        for lvl in range(max_levels - 1)
+    )
+
     def M_op(x):
-        return jax.lax.cond(
-            haar_auto_pred(h_eval, dx, dt, stokes, haar_margin, r_contact),
-            lambda r: v_cycle(
-                r,
-                h_hierarchy,
-                A_cho_mat,
-                dt,
-                dx,
-                stokes,
-                level=0,
-                max_levels=max_levels,
-                k00_weight=1.0,
-                haar=True,
-                k_el=k_el_hierarchy,
-            ),
-            lambda r: v_cycle(
-                r,
-                h_hierarchy,
-                A_cho_mat,
-                dt,
-                dx,
-                stokes,
-                level=0,
-                max_levels=max_levels,
-                k00_weight=1.0,
-                haar=False,
-                k_el=None,
-            ),
+        return v_cycle(
             x,
+            h_hierarchy,
+            A_cho_mat,
+            dt,
+            dx,
+            stokes,
+            level=0,
+            max_levels=max_levels,
+            haar_hierarchy=haar_hierarchy,
+            k_el_hierarchy=k_el_hierarchy,
+            k00_hierarchy=k00_hierarchy,
         )
 
     solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)

@@ -18,7 +18,7 @@ from src.solvers.linear import (
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     compute_fluid_diagonal_from_h,
-    haar_auto_pred,
+    haar_level_pred,
     jacobi_smooth,
     prolongate_correction,
     restrict_residual,
@@ -100,6 +100,9 @@ def test_v_cycle_execution():
     # Pre-factorize the matrix for O(N^2) back-substitution
     A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
+    # All-legacy dispatch (uniform gap: fluid-dominated at every level)
+    k_el, k00 = _level_stiffnesses(h_hierarchy, dx)
+
     # Execute the unrolled JAX function with the extracted array
     e_out = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
         r,
@@ -110,6 +113,9 @@ def test_v_cycle_execution():
         stokes,
         level=0,
         max_levels=max_levels,
+        haar_hierarchy=(False, False),
+        k_el_hierarchy=k_el,
+        k00_hierarchy=k00,
     )
 
     assert e_out.shape == (N, N)
@@ -193,9 +199,11 @@ def test_dense_matrix_assembly():
 
 
 def test_v_cycle_k00_weight():
-    """k00_weight scales only the smoother's elastic diagonal: the default
-    1.0 is the exact diagonal (legacy), a different weight changes the
-    preconditioner action while staying finite."""
+    """Scaling the legacy K_00 hierarchy off the exact diagonal (2.0x
+    boussinesq_cell_k0) changes only the smoother's elastic stiffness and
+    with it the preconditioner action, while staying finite. The weight is
+    carried by the k00_hierarchy tuple since the per-level dispatch replaced
+    the scalar k00_weight argument."""
     N = 64
     r = jnp.ones((N, N))
     h = jnp.ones((N, N)) * 2.0
@@ -219,9 +227,22 @@ def test_v_cycle_k00_weight():
     A_dense = dense_elastic_matrix + dense_fluid_matrix
     A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
 
+    k_el, k00 = _level_stiffnesses(h_hierarchy, dx)
+
     e_base = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
-        r, h_hierarchy, A_cho_mat, dt, dx, stokes, level=0, max_levels=max_levels
+        r,
+        h_hierarchy,
+        A_cho_mat,
+        dt,
+        dx,
+        stokes,
+        level=0,
+        max_levels=max_levels,
+        haar_hierarchy=(False, False),
+        k_el_hierarchy=k_el,
+        k00_hierarchy=k00,
     )
+    k00_scaled = tuple(2.0 * k for k in k00)
     e_w = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
         r,
         h_hierarchy,
@@ -231,7 +252,9 @@ def test_v_cycle_k00_weight():
         stokes,
         level=0,
         max_levels=max_levels,
-        k00_weight=2.0,
+        haar_hierarchy=(False, False),
+        k_el_hierarchy=k_el,
+        k00_hierarchy=k00_scaled,
     )
 
     assert not jnp.isnan(e_w).any()
@@ -294,6 +317,16 @@ def _deep_pocket_gap(N: int, dx: float) -> jnp.ndarray:
     coords = (jnp.arange(N) - N // 2) * dx
     X, Y = jnp.meshgrid(coords, coords, indexing="ij")
     return jnp.clip(0.5 - 0.4999 * jnp.exp(-(X**2 + Y**2) / 0.01), 1e-4, None)
+
+
+def _level_stiffnesses(h_hierarchy: tuple, dx: float) -> tuple:
+    """Per-level smoother stiffnesses over the intermediate levels (the
+    coarsest level uses the Cholesky solve), mirroring solve_pressure's
+    construction: Haar detail stiffness and legacy K_00 self-influence."""
+    n_intermediate = len(h_hierarchy) - 1
+    k_el = tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(n_intermediate))
+    k00 = tuple(boussinesq_cell_k0(dx * (2**lvl)) for lvl in range(n_intermediate))
+    return k_el, k00
 
 
 def _make_cycle_arrays(N: int, h: jnp.ndarray, dt: float, stokes: float):
@@ -376,30 +409,54 @@ def test_v_cycle_haar_execution():
     r = jnp.ones((N, N))
     dt, stokes = 1e-3, 1.0
     h_hierarchy, A_cho_mat, dx = _make_cycle_arrays(N, h, dt, stokes)
+    k_el, k00 = _level_stiffnesses(h_hierarchy, dx)
 
-    e_legacy = jax.jit(v_cycle, static_argnames=["level", "max_levels", "haar"])(
-        r, h_hierarchy, A_cho_mat, dt, dx, stokes, level=0, max_levels=3, haar=False
+    e_legacy = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
+        r,
+        h_hierarchy,
+        A_cho_mat,
+        dt,
+        dx,
+        stokes,
+        level=0,
+        max_levels=3,
+        haar_hierarchy=(False, False),
+        k_el_hierarchy=k_el,
+        k00_hierarchy=k00,
     )
-    e_haar = jax.jit(v_cycle, static_argnames=["level", "max_levels", "haar"])(
-        r, h_hierarchy, A_cho_mat, dt, dx, stokes, level=0, max_levels=3, haar=True
+    e_haar = jax.jit(v_cycle, static_argnames=["level", "max_levels"])(
+        r,
+        h_hierarchy,
+        A_cho_mat,
+        dt,
+        dx,
+        stokes,
+        level=0,
+        max_levels=3,
+        haar_hierarchy=(True, True),
+        k_el_hierarchy=k_el,
+        k00_hierarchy=k00,
     )
 
     assert not jnp.isnan(e_haar).any()
     assert not np.allclose(np.asarray(e_legacy), np.asarray(e_haar))
 
 
-def test_v_cycle_symmetry_both_modes():
-    """M^-1 (the full V-cycle) is symmetric positive semi-definite in both
-    smoother modes -- the property PCG requires of the preconditioner."""
+def test_v_cycle_symmetry_per_level_dispatch():
+    """M^-1 (the full V-cycle) is symmetric positive semi-definite for any
+    per-level dispatch assignment -- uniform legacy, uniform Haar, and the
+    mixed hierarchies the runtime criterion can produce -- the property PCG
+    requires of the preconditioner."""
     N = 16
     h = _deep_pocket_gap(N, 1.0 / N)
     dt, stokes = 1e-3, 1.0
     h_hierarchy, A_cho_mat, dx = _make_cycle_arrays(N, h, dt, stokes)
+    k_el, k00 = _level_stiffnesses(h_hierarchy, dx)
 
     eye = jnp.eye(N * N)
-    for haar in (False, True):
+    for haar_flags in [(False, False), (True, True), (True, False), (False, True)]:
 
-        def cycle(v, haar=haar):
+        def cycle(v, haar_flags=haar_flags):
             return v_cycle(
                 v.reshape(N, N),
                 h_hierarchy,
@@ -409,9 +466,9 @@ def test_v_cycle_symmetry_both_modes():
                 stokes,
                 0,
                 3,
-                1.0,
-                haar,
-                None,
+                haar_flags,
+                k_el,
+                k00,
             ).reshape(N * N)
 
         cols = jax.vmap(cycle)(eye)
@@ -422,9 +479,10 @@ def test_v_cycle_symmetry_both_modes():
 
 
 def test_solve_pressure_haar_solution_invariance():
-    """The preconditioner dispatch is solution-preserving: forcing the Haar
-    branch (large margin) vs the legacy branch (tiny margin) yields the same
-    pressure within CG tolerance, and both converge."""
+    """The per-level preconditioner dispatch is solution-preserving: forcing
+    the Haar smoother at every level (large margin) vs the legacy K_00
+    diagonal at every level (tiny margin) yields the same pressure within CG
+    tolerance, and both converge."""
     N, L = 64, 2.0
     dx = L / N
     x = jnp.linspace(-L / 2, L / 2, N, endpoint=False) + dx / 2
@@ -474,7 +532,7 @@ def test_solve_pressure_haar_solution_invariance():
 # ============================================================================
 
 
-def test_haar_auto_pred():
+def test_haar_level_pred():
     """The area dispatch predicate separates the fluid-dominated bulk
     (False) from a macroscopic elasticity-dominated patch (True), while a
     deep but microscopic pocket stays legacy: the patch must exceed a disk
@@ -491,19 +549,19 @@ def test_haar_auto_pred():
     h_deep = _deep_pocket_gap(N, dx)  # h_min = 1e-4 << h*, masked radius ~0.035
     h_deep_disk = jnp.where(R < 0.5, 1e-4, 1.0)  # patch area pi*0.25 = 0.785
 
-    assert not bool(haar_auto_pred(h_smooth, dx, dt, stokes, 2.0))
-    assert bool(haar_auto_pred(h_deep_disk, dx, dt, stokes, 2.0))
-    assert bool(haar_auto_pred(h_deep_disk, dx, dt, stokes, 10.0))
+    assert not bool(haar_level_pred(h_smooth, dx, dt, stokes, 2.0))
+    assert bool(haar_level_pred(h_deep_disk, dx, dt, stokes, 2.0))
+    assert bool(haar_level_pred(h_deep_disk, dx, dt, stokes, 10.0))
     # Deep but microscopic: below the patch-radius threshold -> legacy.
-    assert not bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0))
+    assert not bool(haar_level_pred(h_deep, dx, dt, stokes, 2.0))
     # A tiny r_contact admits microscopic pockets.
-    assert bool(haar_auto_pred(h_deep, dx, dt, stokes, 2.0, r_contact=0.01))
+    assert bool(haar_level_pred(h_deep, dx, dt, stokes, 2.0, r_contact=0.01))
 
     # Boundary: uniform gap exactly at h* flips with the margin
     h_star = float(jnp.cbrt(boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)))
     h_at = jnp.full((N, N), h_star)
-    assert not bool(haar_auto_pred(h_at, dx, dt, stokes, 0.5))
-    assert bool(haar_auto_pred(h_at, dx, dt, stokes, 2.0))
+    assert not bool(haar_level_pred(h_at, dx, dt, stokes, 0.5))
+    assert bool(haar_level_pred(h_at, dx, dt, stokes, 2.0))
 
 
 def test_solve_pressure_dispatch_selection():
@@ -548,24 +606,26 @@ def test_solve_pressure_dispatch_selection():
 
     # Deep pocket: wide L/5 disk at h_min = 1e-4 (the benchmark_gmg deep
     # state) gives a sub-2h* patch area ~0.5-0.6, above the default
-    # pi*r_contact^2 = 0.32 threshold -- unambiguous Haar regime. Tiny margin
-    # forces legacy, huge margin keeps Haar on any state.
+    # pi*r_contact^2 = 0.32 threshold at every level -- unambiguous Haar
+    # regime throughout the hierarchy. Tiny margin forces legacy everywhere,
+    # huge margin keeps Haar everywhere.
     a = L / 5.0
     R = jnp.sqrt(X**2 + Y**2)
     pocket = 1e-4 + (1e-3 - 1e-4) * (R / a) ** 2
     bulk = 1e-3 + (1.0 - 1e-3) * (1.0 - jnp.exp(-(((R - a) / (a / 3.0)) ** 2)))
     h_deep = jnp.where(R < a, pocket, bulk)
-    assert bool(haar_auto_pred(h_deep, dx, 0.01, cfg.stokes, 2.0))
+    assert bool(haar_level_pred(h_deep, dx, 0.01, cfg.stokes, 2.0))
     _, n_haar = run(h_deep, margin=2.0)
     _, n_haar_forced = run(h_deep, margin=1e3)
     _, n_legacy = run(h_deep, margin=1e-6)
-    assert n_haar == n_haar_forced  # both runs take the Haar branch
+    assert n_haar == n_haar_forced  # identical per-level dispatch: all Haar
     assert n_haar != n_legacy
 
-    # Smooth state: default margin stays legacy; a huge margin forces Haar.
+    # Smooth state: default margin stays legacy at every level; a huge
+    # margin forces Haar everywhere.
     h_smooth = 0.2 + 0.3 * (X**2 + Y**2)
     _, n_leg_s = run(h_smooth, margin=2.0)
     _, n_leg_s_forced = run(h_smooth, margin=1e-6)
     _, n_haar_s = run(h_smooth, margin=1e3)
-    assert n_leg_s == n_leg_s_forced  # both runs take the legacy branch
+    assert n_leg_s == n_leg_s_forced  # identical per-level dispatch: all legacy
     assert n_leg_s != n_haar_s

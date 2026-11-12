@@ -140,6 +140,7 @@ class SimulationConfig:
     use_cavitation: bool = False  # cavitation flag
     count_iterations: bool = False  # per-solve CG diagnostics (unhashed, fwd-only)
     batch_solves: bool = False  # vmap the two CG solves (performance-only, unhashed)
-    haar_margin: float = 2.0  # production preconditioner dispatch: Haar
-    # detail-split smoother when the harmonic-mean gap < haar_margin * h*,
-    # legacy K_00 diagonal otherwise (unhashed, traced -> no recompile)
+    haar_margin: float = 2.0  # production per-level preconditioner dispatch:
+    # level l runs the Haar detail-split smoother when the elasticity-dominated
+    # mask area sum(h_l < haar_margin * h*_l) * dx_l^2 exceeds pi * r_contact^2
+    # (unhashed, traced -> no recompile)

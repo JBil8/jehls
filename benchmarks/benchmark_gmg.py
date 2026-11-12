@@ -20,9 +20,12 @@ Three gap states per grid size:
 The resolved crossover h* = (K_00*dx^2/(dt*stokes))^(1/3) is recorded per row.
 
 Preconditioner variants (identical across states): unconditioned baseline,
-GMG with the legacy exact diagonal (k00_weight=1.0), and the Haar detail
-split (haar=True: smooth/rough validate no regression away from the pure
-elastic limit, deep quantifies the win). The former GMG+adaptive arm was
+GMG with the legacy exact K_00 diagonal at every level, and the Haar detail
+split (uniform per-level hierarchy: smooth/rough validate no regression away
+from the pure elastic limit, deep quantifies the win). The per-level
+production criterion (haar_level_pred dispatch) is available as the
+haar_auto arm and the incumbent top-level dispatch as the haar_top arm --
+both exercised by benchmark_haar_levels.py. The former GMG+adaptive arm was
 removed: measured inert on the deep pocket and the elastic-weight mechanism
 is slated for removal.
 """
@@ -55,6 +58,7 @@ from src.solvers.linear import (
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     get_multigrid_levels,
+    haar_level_pred,
     v_cycle,
 )
 
@@ -116,7 +120,10 @@ def h_star_crossover(grid_cfg: GridConfig, dt: float, stokes: float) -> float:
     return (boussinesq_cell_k0(dx) * dx**2 / (dt * stokes)) ** (1.0 / 3.0)
 
 
-@partial(jax.jit, static_argnames=["maxiter", "use_gmg", "haar", "grid_cfg"])
+@partial(
+    jax.jit,
+    static_argnames=["maxiter", "use_gmg", "haar", "haar_auto", "haar_top", "grid_cfg"],
+)
 def solve_pressure_benchmark(
     p_guess: jnp.ndarray,
     w_old: jnp.ndarray,
@@ -130,7 +137,8 @@ def solve_pressure_benchmark(
     grid_cfg: GridConfig,
     use_gmg: bool,
     haar: bool = False,
-    k00_weight: float = 1.0,
+    haar_auto: bool = False,
+    haar_top: bool = False,
     tol: float = 1e-7,
     maxiter: int = 1000,
 ):
@@ -160,15 +168,26 @@ def solve_pressure_benchmark(
             jnp.cbrt(jnp.maximum(h3, 0.0)) for h3 in h3_hierarchy[1:]
         )
 
-        # Haar detail stiffness per level, batched once per solve (same
-        # hoisting as production solve_pressure); None keeps the legacy path.
-        k_el_hierarchy = (
-            tuple(boussinesq_detail_k(dx * (2**lvl)) for lvl in range(multigrid_levels))
-            if haar
-            else None
+        # Per-level dispatch tuples. Static arms pass Python-bool flags, so
+        # the whole cycle specializes at trace time (uniform legacy or
+        # uniform Haar, like the pre-dispatch haar= flag); haar_auto instead
+        # evaluates the production per-level criterion on the traced gap
+        # hierarchy, giving runtime jax.lax.cond dispatch per level.
+        # haar_top is the incumbent pre-per-level production design: one
+        # top-level runtime cond selects between two fully-specialized
+        # uniform cycles, using the level-0 criterion only.
+        assert sum(bool(b) for b in (haar, haar_auto, haar_top)) <= 1, (
+            "arms are mutually exclusive"
+        )
+        n_intermediate = multigrid_levels - 1
+        k_el_hierarchy = tuple(
+            boussinesq_detail_k(dx * (2**lvl)) for lvl in range(n_intermediate)
+        )
+        k00_hierarchy = tuple(
+            boussinesq_cell_k0(dx * (2**lvl)) for lvl in range(n_intermediate)
         )
 
-        def M_op(x):
+        def run_cycle(x, haar_flags):
             return v_cycle(
                 x,
                 h_hierarchy,
@@ -178,10 +197,36 @@ def solve_pressure_benchmark(
                 stokes,
                 level=0,
                 max_levels=multigrid_levels,
-                k00_weight=k00_weight,
-                haar=haar,
-                k_el=k_el_hierarchy,
+                haar_hierarchy=haar_flags,
+                k_el_hierarchy=k_el_hierarchy,
+                k00_hierarchy=k00_hierarchy,
             )
+
+        if haar_auto:
+            haar_hierarchy = tuple(
+                haar_level_pred(h_hierarchy[lvl], dx * (2**lvl), dt, stokes)
+                for lvl in range(n_intermediate)
+            )
+
+            def M_op(x):
+                return run_cycle(x, haar_hierarchy)
+
+        elif haar_top:
+            haar_top_pred = haar_level_pred(h_old, dx, dt, stokes)
+
+            def M_op(x):
+                return jax.lax.cond(
+                    haar_top_pred,
+                    lambda x_: run_cycle(x_, (True,) * n_intermediate),
+                    lambda x_: run_cycle(x_, (False,) * n_intermediate),
+                    x,
+                )
+
+        else:
+            haar_hierarchy = (haar,) * n_intermediate
+
+            def M_op(x):
+                return run_cycle(x, haar_hierarchy)
 
     else:
         M_op = None
@@ -279,8 +324,9 @@ def run_benchmark(
             ]
 
             # Preconditioner variants, identical across states: unconditioned
-            # baseline, legacy GMG (k00_weight=1.0 exact diagonal), and the
-            # Haar detail split. The adaptive elastic weight arm was removed:
+            # baseline, legacy GMG (exact K_00 diagonal at every level), and
+            # the Haar detail split (uniform per-level hierarchy). The
+            # adaptive elastic weight arm was removed:
             # measured inert on the deep pocket (26/27, 36/39 -- identical to
             # legacy GMG) and the weight mechanism is slated for removal.
             variants = [
