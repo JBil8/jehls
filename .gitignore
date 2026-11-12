@@ -16,6 +16,8 @@ personal_notes/
 .vscode/
 scripts/*.pdf
 scripts/*.txt
+scripts/make_gif.py
+scripts/flow_zoom_insets.py
 
 # logs
 logs/

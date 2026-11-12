@@ -45,7 +45,7 @@ uv run python main.py \
     --stokes 1000.0 \
     --shape_type axisymmetric \
     --aspect_ratio 1.0 \
-    --dt 0.5 \
+    --dt 0.0005 \
     --L 4.0 \
     --N 16384 \
     --n 4.0 \
