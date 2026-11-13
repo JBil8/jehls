@@ -249,7 +249,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     q_mag = np.sqrt(qx**2 + qy**2)
 
     # Plot Pressure
-    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="plasma")
+    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="Greys")
     axs3[0].set_title("Pressure ($p$)")
     axs3[0].set_xlim([-L / 3, L / 3])
     axs3[0].set_ylim([-L / 3, L / 3])
@@ -262,7 +262,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         h_plot,
         extent=extent,
         origin="lower",
-        cmap="plasma",
+        cmap="Greys",
         norm=mpcolors.LogNorm(vmin=max(h_min_val, 1e-6), vmax=h_max_val),
     )
     axs3[1].set_title("Thickness ($h$)")
@@ -275,7 +275,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         q_mag,
         extent=extent,
         origin="lower",
-        cmap="plasma",
+        cmap="Greys",
         norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
     )
 

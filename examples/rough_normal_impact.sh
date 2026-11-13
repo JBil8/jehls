@@ -58,6 +58,7 @@ uv run python main.py \
     --add_roughness True \
     --roughness_amp 0.02 \
     --grid_save_interval 20 \
+    --count_iterations True \
     --base_dir $SCRATCH_DIR/results
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \
