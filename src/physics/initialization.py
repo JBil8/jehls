@@ -209,7 +209,8 @@ def run_initialization_phase(
 
         h_new = current_d + shape_end + w_new
 
-        state = state.replace(
+        # .replace is injected dynamically by flax.struct (invisible to pyright)
+        state = state.replace(  # pyright: ignore[reportAttributeAccessIssue]
             p=p_new,
             p_sq=p_sq_new,
             w=w_new,

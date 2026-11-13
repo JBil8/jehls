@@ -29,6 +29,7 @@ dev = [
     "tensorboard>=2.21.0",
     "tensorboard-plugin-profile>=2.23.0",
     "pytest-xdist>=3.8.0",
+    "pre-commit>=4.7.0",
 ]
 
 
@@ -42,6 +43,14 @@ select = ["E", "F", "I", "B"]
 quote-style = "double"
 indent-style = "space"
 
+
+[tool.pyright]
+include = ["src"] # core package only; scripts/benchmarks join later
+ignore = ["src/utils/viz.py", "src/utils/render.py"] # viz layer: h5py/pyvista stub gaps; join later
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

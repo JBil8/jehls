@@ -358,6 +358,12 @@ def v_cycle(
         e_flat = jax.scipy.linalg.cho_solve((A_cho_mat, False), r.flatten())
         return e_flat.reshape((N_c, N_c))
 
+    if haar_hierarchy is None or k_el_hierarchy is None or k00_hierarchy is None:
+        raise ValueError(
+            "v_cycle requires haar_hierarchy, k_el_hierarchy and k00_hierarchy "
+            "on intermediate levels"
+        )
+
     dx_l = dx_fine * (2**level)
     h_l = h_hierarchy[level]
     haar_l = haar_hierarchy[level]
@@ -557,8 +563,6 @@ def solve_pressure(
             k00_hierarchy=k00_hierarchy,
         )
 
-    solver_kwargs = dict(x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
-
     if cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
         # Warm starts: recover the previous base component from the stored
         # total (p = p0 + V * pV) so the p0 solve is not polluted by the
@@ -652,7 +656,7 @@ def solve_pressure(
             n_iters = (info["iterations"], jnp.asarray(-1.0))
             converged = info["converged"]
         else:
-            p_new, _ = cg(A_op, b, **solver_kwargs)
+            p_new, _ = cg(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
             n_iters = (jnp.asarray(-1.0), jnp.asarray(-1.0))
             converged = jnp.asarray(-1.0)
         v_new = v_guess

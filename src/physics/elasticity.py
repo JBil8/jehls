@@ -1,10 +1,11 @@
 from functools import partial
 
+import jax
 import jax.numpy as jnp
 from jax import jit, named_scope
 
 
-def boussinesq_cell_k0(dx: float) -> float:
+def boussinesq_cell_k0(dx: float) -> jax.Array:
     """Central-cell Boussinesq self-response scaled by the 2/pi^2 prefactor.
 
     Equals (2/pi^2) * 4*dx*ln(1+sqrt(2)) -- the cell integral used in
@@ -13,7 +14,7 @@ def boussinesq_cell_k0(dx: float) -> float:
     return (8.0 * dx / jnp.pi**2) * jnp.log(1.0 + jnp.sqrt(2.0))
 
 
-def boussinesq_cell_k10(dx: float) -> float:
+def boussinesq_cell_k10(dx: float) -> jax.Array:
     """Edge-neighbor cell integral of the Love kernel (NO 2/pi^2 prefactor),
     same convention as the raw 4*dx*ln(1+sqrt(2)) self-influence.
 
@@ -30,7 +31,7 @@ def boussinesq_cell_k10(dx: float) -> float:
     return f_love(3.0 * a, a) - f_love(a, a) - f_love(3.0 * a, -a) + f_love(a, -a)
 
 
-def boussinesq_detail_k(dx: float) -> float:
+def boussinesq_detail_k(dx: float) -> jax.Array:
     """Elastic stiffness of the Haar detail (2x2-block-oscillatory) subspace,
     scaled by the 2/pi^2 prefactor: (2/pi^2)*(K00_raw - K10_raw) ~= 0.50406*dx.
 

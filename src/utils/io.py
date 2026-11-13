@@ -146,6 +146,7 @@ class StateRecorder:
         with h5py.File(self.filename, "a") as f:
             for key, chunks in self._scalar_buffer.items():
                 dset = f[key]
+                assert isinstance(dset, h5py.Dataset)  # narrow h5py's f[key] union
                 current_len = dset.shape[0]
                 dset.resize(current_len + chunk_len, axis=0)
                 dset[current_len:] = np.concatenate(chunks)
@@ -165,6 +166,7 @@ class StateRecorder:
         with h5py.File(self.filename, "a") as f:
             for key, array in [("p_snapshots", p_snap), ("h_snapshots", h_snap)]:
                 dset = f[key]
+                assert isinstance(dset, h5py.Dataset)  # narrow h5py's f[key] union
                 current_len = dset.shape[0]
                 dset.resize(current_len + 1, axis=0)
                 # Expand dims to (1, N, N) for stacking on axis 0

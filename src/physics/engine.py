@@ -18,10 +18,14 @@ from src.state import ChunkHistory
 def compute_scheme_velocity(
     scheme: IntegrationScheme,
     phys_cfg: PhysicsConfig,
-    solver_v=None,
-):
+    solver_v: float | jax.Array | None = None,
+) -> float | jax.Array:
     """Velocity update per scheme; LOAD_CONTROL and INERTIAL take solver_v."""
     if scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
+        if solver_v is None:
+            raise ValueError(
+                f"{scheme} requires solver_v (velocity from the pressure solve)"
+            )
         return solver_v
     elif scheme == IntegrationScheme.PRESCRIBED_KINEMATICS:
         return phys_cfg.prescribed_v

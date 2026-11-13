@@ -33,6 +33,14 @@ sbatch examples/submit_kuma.sh          # forward simulation (h100)
 sbatch examples/submit_optimization.sh  # inverse design (b200)
 ```
 
+## Development
+
+```bash
+uv run pre-commit install   # ruff lint+format on every commit
+uv run pyright              # static type checking (config in pyproject.toml)
+uv run pytest               # test suite (slow-marker tests excluded by default)
+```
+
 ## Visualization
 
 ```bash
