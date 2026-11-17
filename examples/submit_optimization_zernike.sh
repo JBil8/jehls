@@ -60,5 +60,5 @@ uv run python optimize.py \
     --beta_sliding 1.0 \
     --num_steps 60 \
     --lr 0.08 \
-    --warmup_chunks 4 \
+    --warmup_chunks 14 \
     --base_dir $SCRATCH_DIR/results > opt.out 2> opt.err

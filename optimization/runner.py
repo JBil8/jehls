@@ -8,6 +8,7 @@ import numpy as np
 import optax
 
 from optimization.bounds import get_bounded_params
+from src.state import ChunkHistory
 
 
 def run_single_seed_optimization(loss_fn, bounds, num_steps, lr, extra_params=None):
@@ -48,17 +49,26 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps, lr, extra_params=No
 
             phys_params = get_bounded_params(opt_vars, bounds)
 
-            # Log metrics and gradients
+            # Flatten (num_chunks, chunk_size) into a single time dimension
+            # (NT_total). Resolved by name through the ChunkHistory field order
+            # (also the positional NPZ array order).
+            history_arrays = [np.asarray(h).flatten() for h in full_history]
+            resid = dict(zip(ChunkHistory._fields, history_arrays, strict=True))[
+                "residual"
+            ]
+
+            # Log metrics and gradients; resid_* is the relative residual of
+            # the composite two-lane solve (tolerance = sim_cfg.tolerance)
             metrics_dict = {"loss": float(loss)}
             metrics_dict.update(
                 {f"param_{k}": float(v) for k, v in phys_params.items()}
             )
             metrics_dict.update({f"grad_{k}": float(g) for k, g in grads.items()})
+            metrics_dict["resid_max"] = float(np.max(resid))
+            metrics_dict["resid_median"] = float(np.median(resid))
             mlflow.log_metrics(metrics_dict, step=step)
 
             # Dump stacked chunk histories to NPZ and log as artifact
-            # Flatten (num_chunks, chunk_size) into a single time dimension (NT_total)
-            history_arrays = [np.asarray(h).flatten() for h in full_history]
             temp_file = f"step_{step:03d}_history.npz"
             np.savez(temp_file, *history_arrays)
             mlflow.log_artifact(temp_file)
