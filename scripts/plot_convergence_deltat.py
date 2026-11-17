@@ -6,11 +6,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def compute_temporal_convergence(base_dir="results/impact"):
-    h5_files = glob.glob(os.path.join(base_dir, "*", "data.h5"))
+def compute_temporal_convergence(base_dir="results"):
+    # Sweep layout: {base_dir}/dt_<DT>/impact/run_<hash>/data.h5 (one base_dir
+    # per dt in the sweep generator). The dt_* scoping keeps identically-hashed
+    # runs from other studies (e.g. the N=512/dt=0.0005 point of the dx sweep)
+    # out of the fit.
+    h5_files = glob.glob(os.path.join(base_dir, "dt_*", "impact", "run_*", "data.h5"))
 
     if not h5_files:
-        print(f"Error: No data.h5 files found in {base_dir}")
+        print(f"Error: No data.h5 files found in {base_dir}/dt_*/impact/run_*")
         return
 
     # 1. Reconstruct the exact sweep logic

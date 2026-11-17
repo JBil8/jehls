@@ -38,6 +38,7 @@ def main():
     ref_args.N = reference_N
     ref_dir = setup_run_env(ref_args)
     ref_file = os.path.join(ref_dir, "data.h5")
+    print(f"Reference (N={reference_N}): {ref_file}")
 
     if not os.path.exists(ref_file):
         print(f"FATAL: Reference data not found at {ref_file}")
@@ -57,6 +58,7 @@ def main():
         curr_args.N = N
         curr_dir = setup_run_env(curr_args)
         curr_file = os.path.join(curr_dir, "data.h5")
+        print(f"Coarse     (N={N:4d}): {curr_file}")
 
         if not os.path.exists(curr_file):
             print(f"FATAL: Coarse data not found at {curr_file}")
@@ -105,7 +107,7 @@ def main():
         errors_p,
         "ko-",
         linewidth=2,
-        label=f"$e_p \\approx \Delta x^{{{order_p:.2f}}}$)",
+        label=rf"$e_p \approx \Delta x^{{{order_p:.2f}}}$",
     )
 
     # Plot theoretical O(dx^2) reference line aligned with the coarsest point
@@ -114,7 +116,7 @@ def main():
         errors_h,
         "bo-",
         linewidth=2,
-        label=f"$e_h \\approx \Delta x^{{{order_h:.2f}}}$)",
+        label=rf"$e_h \approx \Delta x^{{{order_h:.2f}}}$",
     )
     # # Plot theoretical O(dx^2) reference line aligned with the coarsest point
     # ideal_errors = errors_h[0] * (dx_vals / dx_vals[0]) ** 2
