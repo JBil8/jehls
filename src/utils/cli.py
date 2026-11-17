@@ -77,6 +77,7 @@ def generate_context_aware_hash(args) -> str:
             "wavy_ridge": ["pattern_amp", "wavelength", "phase_shift", "start_x"],
             "chevron": ["pattern_amp", "pattern_width", "wavelength", "angle"],
             "spiral": ["pattern_amp", "pattern_width", "wavelength", "n_spiral"],
+            "zernike_slider": ["zernike_radius", "zernike_max_amp", "zernike_coeffs"],
         }
         for field in PATTERN_DEPS.get(args.pattern_type, []):
             hash_dict[field] = getattr(args, field)
@@ -110,6 +111,15 @@ def _add_dataclass_args(parser: argparse.ArgumentParser, config_class):
             group.add_argument(
                 arg_name,
                 type=lambda x: str(x).lower() in ["true", "1", "y", "yes"],
+                default=f.default,
+            )
+        elif typing.get_origin(f.type) is tuple or f.type is tuple:
+            # Tuple fields (e.g. zernike_coeffs): parse comma-separated
+            # floats. The generic type=f.type path below would call
+            # tuple(str) and explode the string into single characters
+            group.add_argument(
+                arg_name,
+                type=lambda s: tuple(float(t) for t in s.split(",")),
                 default=f.default,
             )
         elif type(None) in typing.get_args(f.type):

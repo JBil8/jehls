@@ -73,9 +73,45 @@ def get_ring_defect_design():
     return bounds, injection_fn
 
 
+def get_zernike_slider_design():
+    """12-mode Zernike slider topography for steady-state friction reduction."""
+    num_modes = 12
+    # Symmetric bounds around 0.0 so opt_vars = 0.0 (sigmoid(0) = 0.5 maps to
+    # the midpoint) starts at an exactly unperturbed smooth sphere
+    bounds = {f"z_{i:02d}": (-0.1, 0.1) for i in range(num_modes)}
+
+    def injection_fn(
+        bounded_params, phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape_cfg
+    ):
+        coeffs = tuple(bounded_params[f"z_{i:02d}"] for i in range(num_modes))
+        max_amp = 0.10
+
+        updated_pattern = replace(
+            pattern_cfg,
+            pattern_enable=True,
+            pattern_type=PatternType.ZERNIKE_SLIDER,
+            zernike_radius=1.25,
+            zernike_max_amp=max_amp,
+            zernike_coeffs=coeffs,
+        )
+
+        # Prevent initial interpenetration: |window * raw_sum| <= sum(|c_k|)
+        # (every Zernike radial polynomial satisfies |R_n^m| <= 1), so raising
+        # the gap by max_amp * tanh(L1 / max_amp) >= max|pattern| bounds the
+        # dip smoothly and differentiably in the coefficients
+        l1_norm = sum(jnp.abs(c) for c in coeffs)
+        safe_gap = sim_cfg.initial_gap + max_amp * jnp.tanh(l1_norm / max_amp)
+        updated_sim = replace(sim_cfg, initial_gap=safe_gap)
+
+        return phys_cfg, grid_cfg, updated_sim, updated_pattern, shape_cfg
+
+    return bounds, injection_fn
+
+
 DESIGN_REGISTRY = {
     "chevron_texture": get_chevron_texture_design,
     "ring_defect": get_ring_defect_design,
+    "zernike_slider": get_zernike_slider_design,
 }
 
 

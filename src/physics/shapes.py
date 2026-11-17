@@ -129,6 +129,60 @@ def compute_dynamic_shape(
 
         pattern = raw_pattern * envelope
 
+    elif cfg.pattern_type == PatternType.ZERNIKE_SLIDER:
+        # Stationary slider topography: evaluated in Eulerian (X, Y) and
+        # independent of x_shift, so the engine's delta_s vanishes exactly
+        # (same non-sliding class as GAUSSIAN_DEFECT). The Zernike modes
+        # Z_n^m = R_n^m(rho) * cos(m*theta) are written as exact polynomials
+        # in (X, Y) / zernike_radius — no sqrt / arctan2 — so forward values
+        # and adjoint gradients stay finite even at an exact origin node
+        # (which odd-N cell-centered grids contain).
+        rad = cfg.zernike_radius
+        u = X / rad
+        v = Y / rad
+        rho2 = u**2 + v**2
+        rho4 = rho2**2
+        rho6 = rho2**3
+
+        # Angular harmonics h_m = Re[(u + i v)^m] = rho^m * cos(m*theta)
+        h1 = u
+        h2 = u**2 - v**2
+        h3 = u**3 - 3.0 * u * v**2
+        h4 = u**4 - 6.0 * u**2 * v**2 + v**4
+
+        # 12 zero-mean, Y-symmetric modes up to radial order 6; |R_n^m| <= 1
+        # on [0, 1] for every entry
+        modes = jnp.stack(
+            [
+                h1,  # z00 (1,1) X-tilt
+                2.0 * rho2 - 1.0,  # z01 (2,0) defocus
+                h2,  # z02 (2,2) astigmatism
+                (3.0 * rho2 - 2.0) * h1,  # z03 (3,1) primary coma
+                h3,  # z04 (3,3) trefoil
+                6.0 * rho4 - 6.0 * rho2 + 1.0,  # z05 (4,0) primary spherical
+                (4.0 * rho2 - 3.0) * h2,  # z06 (4,2) secondary astigmatism
+                h4,  # z07 (4,4) quadrafoil
+                (10.0 * rho4 - 12.0 * rho2 + 3.0) * h1,  # z08 (5,1) secondary coma
+                (5.0 * rho2 - 4.0) * h3,  # z09 (5,3) secondary trefoil
+                20.0 * rho6 - 30.0 * rho4 + 12.0 * rho2 - 1.0,  # z10 (6,0)
+                (15.0 * rho4 - 20.0 * rho2 + 6.0) * h2,  # z11 (6,2) tertiary astig.
+            ],
+            axis=0,
+        )
+
+        coeffs = jnp.asarray(cfg.zernike_coeffs)
+        raw_sum = jnp.tensordot(coeffs, modes, axes=(0, 0))
+
+        # C2 window: value, slope and curvature vanish at rho = 1
+        window = jnp.where(rho2 < 1.0, (1.0 - rho2) ** 3, 0.0)
+
+        # tanh envelope: |pattern| <= zernike_max_amp pointwise, since
+        # |window * raw_sum| <= sum(|c_k|). The 1e-12 keeps the division
+        # finite for zernike_max_amp = 0 (pattern then exactly zero).
+        pattern = cfg.zernike_max_amp * jnp.tanh(
+            (window * raw_sum) / (cfg.zernike_max_amp + 1e-12)
+        )
+
     else:
         pattern = jnp.zeros_like(X)
 

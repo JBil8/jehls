@@ -52,6 +52,7 @@ class PatternType(Enum):
     CHEVRON = "chevron"
     RING_DEFECT = "ring_defect"
     SPIRAL = "spiral"
+    ZERNIKE_SLIDER = "zernike_slider"
 
 
 @pytree_config(static_fields=("N",))
@@ -107,6 +108,12 @@ class PatternConfig:
     angle: float = 0.0  # for chevron pattern
     n_spiral: int = 1  # for spiral pattern
     ring_radius: float = 1.0  # for ring defect pattern
+    # Zernike slider topography (stationary/Eulerian: built from raw X, Y).
+    # Modes are zero-mean, Y-symmetric Zernike polynomials of radial order <= 6;
+    # zernike_coeffs must stay length-12 (the pytree treedef pins the length).
+    zernike_radius: float = 1.25  # window radius; keep < L/2 so the disk fits
+    zernike_max_amp: float = 0.10  # tanh envelope cap on the pointwise excursion
+    zernike_coeffs: tuple = (0.0,) * 12
 
 
 @pytree_config(

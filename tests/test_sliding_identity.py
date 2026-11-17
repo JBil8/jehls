@@ -37,7 +37,9 @@ BETA = 0.5
 STOKES = 100.0
 
 
-def _make_configs(pattern_enable: bool):
+def _make_configs(
+    pattern_enable: bool, pattern_type: PatternType = PatternType.RING_DEFECT
+):
     grid_cfg = GridConfig(N=N, L=L)
     phys_cfg = PhysicsConfig(
         scheme=IntegrationScheme.INERTIAL,
@@ -46,14 +48,36 @@ def _make_configs(pattern_enable: bool):
         target_load=2.0 * jnp.pi / 3.0,
         beta_sliding=BETA,
     )
-    # Ring defect: slides with x_shift (unlike GAUSSIAN_DEFECT, which is
-    # built from raw X and therefore immobile)
+    # Ring defect slides with x_shift; GAUSSIAN_DEFECT and ZERNIKE_SLIDER are
+    # built from raw X and therefore immobile (Eulerian/stationary class)
     pattern_cfg = PatternConfig(
         pattern_enable=pattern_enable,
-        pattern_type=PatternType.RING_DEFECT,
+        pattern_type=pattern_type,
         pattern_amp=0.1,
         pattern_width=0.1,
         ring_radius=0.4,
+        # ZERNIKE_SLIDER arm: window radius < L/2 = 1.0, amplitudes comparable
+        # to the ring defect so the identity test stays discriminating
+        zernike_radius=0.5,
+        zernike_max_amp=0.1,
+        zernike_coeffs=(
+            (
+                0.05,
+                0.02,
+                -0.03,
+                0.04,
+                -0.02,
+                0.05,
+                0.01,
+                -0.04,
+                0.03,
+                -0.01,
+                0.02,
+                -0.05,
+            )
+            if pattern_type == PatternType.ZERNIKE_SLIDER
+            else (0.0,) * 12
+        ),
     )
     sim_cfg = SimulationConfig(
         dt=DT, chunk_size=1, max_iter=200, tolerance=1e-9, NT_ini=1, NT_total=1
@@ -61,10 +85,16 @@ def _make_configs(pattern_enable: bool):
     return grid_cfg, phys_cfg, pattern_cfg, sim_cfg
 
 
-def _run_steps(pattern_enable: bool, n_steps: int):
+def _run_steps(
+    pattern_enable: bool,
+    n_steps: int,
+    pattern_type: PatternType = PatternType.RING_DEFECT,
+):
     """Drive the production chunk loop one step at a time from a state whose
     gap carries the topography at sigma_0 = 0 (the consistent convention)."""
-    grid_cfg, phys_cfg, pattern_cfg, sim_cfg = _make_configs(pattern_enable)
+    grid_cfg, phys_cfg, pattern_cfg, sim_cfg = _make_configs(
+        pattern_enable, pattern_type
+    )
     shape_cfg = ShapeConfig(shape_type=ShapeType.FLAT)  # pattern-only topography
     key = jax.random.PRNGKey(0)
     _x, X, Y, _base, static_shape, k_fft = setup_domain(grid_cfg, shape_cfg, key)
@@ -168,6 +198,28 @@ def test_reynolds_identity_unpatterned_sliding():
     states, X, Y, static_shape, pattern_cfg, grid_cfg, phys_cfg, sim_cfg = _run_steps(
         False, 2
     )
+    _assert_step_identity(
+        states, X, Y, static_shape, pattern_cfg, grid_cfg, phys_cfg, sim_cfg
+    )
+
+
+def test_reynolds_identity_stationary_zernike():
+    """ZERNIKE_SLIDER is built from raw X (Eulerian/stationary): shape_end ==
+    shape_start bitwise, so delta_s == 0; the entrainment Couette term still
+    applies and both identities must close exactly as for unpatterned."""
+    states, X, Y, static_shape, pattern_cfg, grid_cfg, phys_cfg, sim_cfg = _run_steps(
+        True, 2, pattern_type=PatternType.ZERNIKE_SLIDER
+    )
+
+    # Stationary topography: no shape increment between steps, ever
+    shape_start = compute_dynamic_shape(
+        X, Y, static_shape, states[0].x_shift, pattern_cfg
+    )
+    shape_end = compute_dynamic_shape(
+        X, Y, static_shape, states[1].x_shift, pattern_cfg
+    )
+    np.testing.assert_array_equal(np.asarray(shape_end - shape_start), 0.0)
+
     _assert_step_identity(
         states, X, Y, static_shape, pattern_cfg, grid_cfg, phys_cfg, sim_cfg
     )

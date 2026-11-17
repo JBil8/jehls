@@ -98,6 +98,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
             angle=float(a.get("pattern_angle", p_cfg.angle)),
             n_spiral=int(a.get("pattern_n_spiral", p_cfg.n_spiral)),
             ring_radius=float(a.get("pattern_ring_radius", p_cfg.ring_radius)),
+            zernike_radius=float(a.get("pattern_zernike_radius", p_cfg.zernike_radius)),
+            zernike_max_amp=float(
+                a.get("pattern_zernike_max_amp", p_cfg.zernike_max_amp)
+            ),
+            zernike_coeffs=tuple(
+                float(x) for x in a.get("pattern_zernike_coeffs", p_cfg.zernike_coeffs)
+            ),
         )
         _x, X, Y, _base_shape, static_shape, _k_fft_unused = setup_domain(
             grid_cfg, shape_cfg, jax.random.PRNGKey(int(f.attrs.get("sim_seed", 0)))
