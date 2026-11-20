@@ -18,17 +18,9 @@ from src.physics.lubrication import (
     compute_face_conductivities,
     compute_face_conductivities_from_h,
     reynolds_divergence_from_h,
-    reynolds_divergence_from_h3,
 )
 from src.physics.residuals import apply_linear_operator, build_rhs
 from src.solvers.krylov_diagnostics import cg_diagnostic
-
-
-@jax.jit
-def apply_fluid_operator(p: jnp.ndarray, h3: jnp.ndarray, dx: float) -> jnp.ndarray:
-    """Exact match to reynolds_divergence: harmonic face conductivities
-    and p_ghost = -p_interior."""
-    return reynolds_divergence_from_h3(p, h3, dx)
 
 
 @jax.jit

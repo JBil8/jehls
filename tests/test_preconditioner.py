@@ -12,9 +12,8 @@ from src.physics.elasticity import (
     compute_deformation,
     precompute_elastic_kernels,
 )
-from src.physics.lubrication import restrict_conductivity
+from src.physics.lubrication import restrict_conductivity, reynolds_divergence
 from src.solvers.linear import (
-    apply_fluid_operator,
     build_dense_elastic_matrix,
     build_dense_fluid_matrix,
     compute_fluid_diagonal_from_h,
@@ -144,7 +143,7 @@ def test_dense_matrix_assembly():
     # ==========================================
     def apply_fluid_flat(p_flat):
         p_2d = p_flat.reshape((N, N))
-        div = apply_fluid_operator(p_2d, h3_test, dx)
+        div = reynolds_divergence(p_2d, h_test, dx)
         return (-dt * stokes * div).flatten()
 
     # Matrix-free evaluation

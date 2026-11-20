@@ -69,44 +69,6 @@ def compute_face_conductivities(
 
 
 @jit
-def apply_fluid_operator_from_faces(
-    p: jnp.ndarray,
-    h3_E: jnp.ndarray,
-    h3_W: jnp.ndarray,
-    h3_N: jnp.ndarray,
-    h3_S: jnp.ndarray,
-    dx: float,
-) -> jnp.ndarray:
-    """div(h^3 grad(p)) from precomputed harmonic face conductivities.
-
-    Same discretization as reynolds_divergence_from_h3 (p_ghost = -p_interior);
-    takes the face conductivities as input so iterative callers can hoist them
-    out of their sweeps when h3 is fixed.
-    """
-    p_pad = jnp.pad(p, 1, mode="constant", constant_values=0.0)
-    p_pad = p_pad.at[0, 1:-1].set(-p[0, :])  # -X ghost (axis 0 start)
-    p_pad = p_pad.at[-1, 1:-1].set(-p[-1, :])  # +X ghost (axis 0 end)
-    p_pad = p_pad.at[1:-1, 0].set(-p[:, 0])  # -Y ghost (axis 1 start)
-    p_pad = p_pad.at[1:-1, -1].set(-p[:, -1])  # +Y ghost (axis 1 end)
-
-    dp_E = (p_pad[2:, 1:-1] - p_pad[1:-1, 1:-1]) / dx
-    dp_W = (p_pad[1:-1, 1:-1] - p_pad[:-2, 1:-1]) / dx
-    dp_N = (p_pad[1:-1, 2:] - p_pad[1:-1, 1:-1]) / dx
-    dp_S = (p_pad[1:-1, 1:-1] - p_pad[1:-1, :-2]) / dx
-
-    return (h3_E * dp_E - h3_W * dp_W + h3_N * dp_N - h3_S * dp_S) / dx
-
-
-@jit
-def reynolds_divergence_from_h3(
-    p: jnp.ndarray, h3: jnp.ndarray, dx: float
-) -> jnp.ndarray:
-    """h^3-input variant (cbrt round-trip) for callers holding conductivity
-    only; the fused from-h form is the GPU hot-path variant."""
-    return reynolds_divergence_from_h(p, jnp.cbrt(jnp.maximum(h3, 0.0)), dx)
-
-
-@jit
 def reynolds_divergence(p: jnp.ndarray, h: jnp.ndarray, dx: float) -> jnp.ndarray:
     return reynolds_divergence_from_h(p, h, dx)
 
