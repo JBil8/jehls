@@ -47,7 +47,7 @@ uv run python main.py \
     --aspect_ratio 1.0 \
     --dt 0.001 \
     --L 4.0 \
-    --N 16384 \
+    --N 1024 \
     --n 2.0 \
     --NT_ini 100 \
     --NT_total 5000 \

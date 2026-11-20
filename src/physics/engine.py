@@ -8,9 +8,9 @@ from config import (
     PhysicsConfig,
     SimulationConfig,
 )
+from src.geometry import compute_dynamic_shape
 from src.physics.elasticity import compute_deformation
 from src.physics.lubrication import compute_tangential_forces
-from src.physics.shapes import compute_dynamic_shape
 from src.solvers.linear import solve_pressure
 from src.state import ChunkHistory
 

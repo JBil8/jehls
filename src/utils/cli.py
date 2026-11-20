@@ -14,6 +14,28 @@ from config import (
     SimulationConfig,
 )
 
+# Curated result-affecting fields per shape/pattern. When adding a shape or
+# pattern, register its fields here (an empty entry is valid, e.g. "none")
+# so different geometries land in different run directories. Deliberately
+# explicit rather than derived from the dataclasses: new fields must not
+# pollute legacy run hashes.
+SHAPE_HASH_DEPS = {
+    "flat": [],
+    "axisymmetric": ["n"],
+    "ellipsoid": ["n", "aspect_ratio"],
+    "lobe": ["n", "aspect_ratio", "n_lobs", "A_lobs"],
+}
+
+PATTERN_HASH_DEPS = {
+    "none": [],
+    "gaussian_defect": ["pattern_amp", "pattern_width", "start_x"],
+    "ring_defect": ["pattern_amp", "pattern_width", "ring_radius"],
+    "wavy_ridge": ["pattern_amp", "wavelength", "phase_shift", "start_x"],
+    "chevron": ["pattern_amp", "pattern_width", "wavelength", "angle"],
+    "spiral": ["pattern_amp", "pattern_width", "wavelength", "n_spiral"],
+    "zernike_slider": ["zernike_radius", "zernike_max_amp", "zernike_coeffs"],
+}
+
 
 def generate_context_aware_hash(args) -> str:
     """
@@ -51,13 +73,7 @@ def generate_context_aware_hash(args) -> str:
         hash_dict[field] = getattr(args, field)
 
     # Shape Dependencies
-    SHAPE_DEPS = {
-        "flat": [],
-        "axisymmetric": ["n"],
-        "ellipsoid": ["n", "aspect_ratio"],
-        "lobe": ["n", "aspect_ratio", "n_lobs", "A_lobs"],
-    }
-    for field in SHAPE_DEPS.get(args.shape_type, []):
+    for field in SHAPE_HASH_DEPS.get(args.shape_type, []):
         hash_dict[field] = getattr(args, field)
 
     if getattr(args, "add_roughness", False):
@@ -71,15 +87,7 @@ def generate_context_aware_hash(args) -> str:
     if getattr(args, "pattern_enable", False):
         hash_dict["pattern_type"] = args.pattern_type
 
-        PATTERN_DEPS = {
-            "gaussian_defect": ["pattern_amp", "pattern_width", "start_x"],
-            "ring_defect": ["pattern_amp", "pattern_width", "ring_radius"],
-            "wavy_ridge": ["pattern_amp", "wavelength", "phase_shift", "start_x"],
-            "chevron": ["pattern_amp", "pattern_width", "wavelength", "angle"],
-            "spiral": ["pattern_amp", "pattern_width", "wavelength", "n_spiral"],
-            "zernike_slider": ["zernike_radius", "zernike_max_amp", "zernike_coeffs"],
-        }
-        for field in PATTERN_DEPS.get(args.pattern_type, []):
+        for field in PATTERN_HASH_DEPS.get(args.pattern_type, []):
             hash_dict[field] = getattr(args, field)
 
     encoded_params = json.dumps(hash_dict, sort_keys=True).encode("utf-8")
@@ -175,6 +183,38 @@ def build_config(args, config_class):
             kwargs[f.name] = f.type(val)  # Reconstruct Enum from string
         else:
             kwargs[f.name] = val
+    return config_class(**kwargs)
+
+
+def config_from_attrs(attrs, config_class, prefix: str):
+    """Reconstructs a config dataclass from flat HDF5 attributes.
+
+    Counterpart of ``StateRecorder``'s generic ``asdict`` write loop, so the
+    read path cannot drift from the dataclass definition. Missing keys fall
+    back to dataclass defaults (legacy files, newly added fields); unknown
+    keys are ignored (removed config fields).
+    """
+    kwargs = {}
+    for f in fields(config_class):
+        key = f"{prefix}_{f.name}"
+        if key not in attrs:
+            kwargs[f.name] = f.default
+            continue
+
+        value = attrs[key]
+        if isinstance(f.type, type) and issubclass(f.type, Enum):
+            if isinstance(value, bytes):
+                value = value.decode("utf-8")
+            kwargs[f.name] = f.type(str(value))
+        elif f.type is bool:
+            kwargs[f.name] = str(value).lower() in ["true", "1", "y", "yes"]
+        elif typing.get_origin(f.type) is tuple or f.type is tuple:
+            kwargs[f.name] = tuple(float(v) for v in value)
+        elif type(None) in typing.get_args(f.type):
+            value_type = next(a for a in typing.get_args(f.type) if a is not type(None))
+            kwargs[f.name] = None if value is None else value_type(value)
+        else:
+            kwargs[f.name] = typing.cast(typing.Callable, f.type)(value)
     return config_class(**kwargs)
 
 

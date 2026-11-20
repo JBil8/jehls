@@ -44,6 +44,7 @@ import jax.numpy as jnp
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import GridConfig, IntegrationScheme, PhysicsConfig, ShapeConfig
+from src.geometry import apply_fractal_roughness
 from src.physics.elasticity import (
     boussinesq_cell_k0,
     boussinesq_detail_k,
@@ -52,7 +53,6 @@ from src.physics.elasticity import (
 )
 from src.physics.lubrication import build_conductivity_hierarchy
 from src.physics.residuals import apply_linear_operator, build_rhs
-from src.physics.shapes import apply_fractal_roughness
 from src.solvers.krylov_diagnostics import cg_diagnostic
 from src.solvers.linear import (
     build_dense_elastic_matrix,

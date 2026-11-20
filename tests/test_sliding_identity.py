@@ -17,11 +17,11 @@ from config import (
     ShapeType,
     SimulationConfig,
 )
+from src.geometry import compute_dynamic_shape
 from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import setup_domain
 from src.physics.lubrication import compute_couette_term, reynolds_divergence
-from src.physics.shapes import compute_dynamic_shape
 from src.solvers.linear import build_dense_elastic_matrix, get_multigrid_levels
 from src.state import create_initial_state
 

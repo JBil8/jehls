@@ -23,8 +23,8 @@ from optimization.bounds import get_bounded_params
 from optimization.designs import get_zernike_slider_design
 from optimization.loss import create_loss_function
 from optimization.objectives import get_tribology_friction_objective
+from src.geometry import compute_dynamic_shape
 from src.physics.initialization import setup_domain
-from src.physics.shapes import compute_dynamic_shape
 from src.utils.cli import build_config, generate_context_aware_hash, get_parser
 from src.utils.grid import grid_coords
 
@@ -182,7 +182,7 @@ def test_zernike_gradient_finite_at_exact_origin_node():
 
 def test_zernike_cli_parsing_and_hash():
     """--zernike_coeffs parses comma-separated floats into a 12-tuple, and the
-    run-dir hash separates different coefficient sets (PATTERN_DEPS entry)."""
+    run-dir hash separates different coefficient sets (PATTERN_HASH_DEPS entry)."""
     parser = get_parser()
     argv = [
         "--scenario",

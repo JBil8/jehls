@@ -12,10 +12,10 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-from config import GridConfig, PatternConfig, PatternType, ShapeConfig, ShapeType
+from config import GridConfig, PatternConfig, ShapeConfig
+from src.geometry import compute_dynamic_shape
 from src.physics.initialization import setup_domain
-from src.physics.shapes import compute_dynamic_shape
-from src.utils.cli import get_parser, setup_run_env
+from src.utils.cli import config_from_attrs, get_parser, setup_run_env
 
 jax.config.update("jax_enable_x64", True)
 
@@ -72,40 +72,10 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         # against the Boussinesq FFT on run_01900a). Caveat: runs whose
         # shape code drifted since execution, or pre-attribute legacy files,
         # leave a topography residue in the curve.
-        d_cfg = ShapeConfig()
-        p_cfg = PatternConfig()
         a = f.attrs
         grid_cfg = GridConfig(N=len(x), L=float(a.get("grid_L", args.L)))
-        shape_cfg = ShapeConfig(
-            shape_type=ShapeType(a.get("shape_shape_type", d_cfg.shape_type.value)),
-            n=float(a.get("shape_n", d_cfg.n)),
-            aspect_ratio=float(a.get("shape_aspect_ratio", d_cfg.aspect_ratio)),
-            add_roughness=bool(a.get("shape_add_roughness", d_cfg.add_roughness)),
-            roughness_amp=float(a.get("shape_roughness_amp", d_cfg.roughness_amp)),
-            A_lobs=float(a.get("shape_A_lobs", d_cfg.A_lobs)),
-            n_lobs=int(a.get("shape_n_lobs", d_cfg.n_lobs)),
-        )
-        pattern_cfg = PatternConfig(
-            pattern_enable=bool(a.get("pattern_pattern_enable", p_cfg.pattern_enable)),
-            pattern_type=PatternType(
-                a.get("pattern_pattern_type", p_cfg.pattern_type.value)
-            ),
-            pattern_amp=float(a.get("pattern_pattern_amp", p_cfg.pattern_amp)),
-            pattern_width=float(a.get("pattern_pattern_width", p_cfg.pattern_width)),
-            wavelength=float(a.get("pattern_wavelength", p_cfg.wavelength)),
-            start_x=float(a.get("pattern_start_x", p_cfg.start_x)),
-            phase_shift=float(a.get("pattern_phase_shift", p_cfg.phase_shift)),
-            angle=float(a.get("pattern_angle", p_cfg.angle)),
-            n_spiral=int(a.get("pattern_n_spiral", p_cfg.n_spiral)),
-            ring_radius=float(a.get("pattern_ring_radius", p_cfg.ring_radius)),
-            zernike_radius=float(a.get("pattern_zernike_radius", p_cfg.zernike_radius)),
-            zernike_max_amp=float(
-                a.get("pattern_zernike_max_amp", p_cfg.zernike_max_amp)
-            ),
-            zernike_coeffs=tuple(
-                float(x) for x in a.get("pattern_zernike_coeffs", p_cfg.zernike_coeffs)
-            ),
-        )
+        shape_cfg = config_from_attrs(a, ShapeConfig, "shape")
+        pattern_cfg = config_from_attrs(a, PatternConfig, "pattern")
         _x, X, Y, _base_shape, static_shape, _k_fft_unused = setup_domain(
             grid_cfg, shape_cfg, jax.random.PRNGKey(int(f.attrs.get("sim_seed", 0)))
         )
@@ -220,13 +190,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     # 3. Dynamic 2D Heatmap Selection
     if mode == "impact":
         idx_scalar = np.argmin(D)
-        title_str = "Maximum Penetration (Min D)"
+        _title_str = "Maximum Penetration (Min D)"
     elif mode == "adhesion":
         idx_scalar = np.argmin(Force)
-        title_str = "Maximum Suction"
+        _title_str = "Maximum Suction"
     else:
         idx_scalar = n_scalars - 1
-        title_str = "Steady State"
+        _title_str = "Steady State"
 
     # Map the scalar condition index to the nearest saved grid index
     idx_grid = int(np.argmin(np.abs(np.asarray(grid_scalar_indices) - idx_scalar)))
@@ -256,11 +226,13 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     q_mag = np.sqrt(qx**2 + qy**2)
 
     # Plot Pressure
-    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="Greys")
-    axs3[0].set_title("Pressure ($p$)")
+    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="Greys_r")
+    # axs3[0].set_title("Pressure ($p$)")
     axs3[0].set_xlim([-L / 3, L / 3])
     axs3[0].set_ylim([-L / 3, L / 3])
-    fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04)
+    axs3[0].set_ylabel("y")
+    axs3[0].set_xlabel("x")
+    fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04, label="Pressure ($p$)")
 
     # Plot Thickness
     h_min_val = np.nanmin(h_snap)
@@ -269,20 +241,21 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         h_plot,
         extent=extent,
         origin="lower",
-        cmap="Greys",
+        cmap="Greys_r",
         norm=mpcolors.LogNorm(vmin=max(h_min_val, 1e-6), vmax=h_max_val),
     )
-    axs3[1].set_title("Thickness ($h$)")
+    # axs3[1].set_title("Thickness ($h$)")
     axs3[1].set_xlim([-L / 3, L / 3])
     axs3[1].set_ylim([-L / 3, L / 3])
-    fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04)
+    axs3[1].set_xlabel("x")
+    fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04, label="Thickness ($h$)")
 
     # # Plot Flow Intensity
     im3 = axs3[2].imshow(
         q_mag,
         extent=extent,
         origin="lower",
-        cmap="Greys",
+        cmap="Greys_r",
         norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
     )
 
@@ -302,16 +275,19 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     #     pivot="mid",
     #     scale_units="xy",
     # )
-    axs3[2].set_title("Flow Intensity ($|q|$)")
+    # axs3[2].set_title("Flow Intensity ($|q|$)")
+    axs3[2].set_xlabel("x")
     axs3[2].set_xlim([-L / 3, L / 3])
     axs3[2].set_ylim([-L / 3, L / 3])
-    fig3.colorbar(im3, ax=axs3[2], fraction=0.046, pad=0.04)
+    fig3.colorbar(
+        im3, ax=axs3[2], fraction=0.046, pad=0.04, label="Flow Intensity ($|q|$)"
+    )
 
     # Shared y axis: tick labels only on the leftmost panel
     axs3[1].tick_params(labelleft=False)
     axs3[2].tick_params(labelleft=False)
 
-    fig3.suptitle(f"2D Fields at {title_str} (t = {t[idx_scalar]:.3f})")
+    # fig3.suptitle(f"2D Fields at {title_str} (t = {t[idx_scalar]:.3f})")
     plt.tight_layout()
     plt.savefig(os.path.join(save_dir, "snapshot_fields.png"), dpi=300)
     plt.close(fig3)

@@ -10,12 +10,12 @@ from config import (
     ShapeConfig,
     SimulationConfig,
 )
-from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
-from src.physics.shapes import (
+from src.geometry import (
     apply_fractal_roughness,
     compute_dynamic_shape,
     generate_base_shape,
 )
+from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
 from src.solvers.linear import (
     build_dense_elastic_matrix,
     get_multigrid_levels,

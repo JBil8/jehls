@@ -159,7 +159,7 @@ def main():
         markersize=9,
         color="purple",
         markeredgecolor="black",
-        label="$h_{center}$",
+        label="$h_{0}$",
     )
     plt.loglog(
         lambda_lfs,

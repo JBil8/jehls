@@ -71,6 +71,28 @@ def main():
         minor=False,
     )
 
+    # Hardware VRAM reference lines (in GiB)
+    gpu_tiers = [
+        (8, "8 GiB"),
+        (24, "24 GiB"),
+        (48, "48 GiB"),
+        (96, "96 GiB (H100)"),
+        (180, "180 GiB (B200)"),
+    ]
+
+    # Get current x-limits to place text cleanly on the left side
+    x_min = min(all_N)
+    for vram_gb, label_text in gpu_tiers:
+        plt.axhline(y=vram_gb, color="gray", linestyle=":", linewidth=1.0, alpha=0.8)
+        plt.text(
+            x_min * 1.05,
+            vram_gb * 1.08,  # Slight offset above the line on log scale
+            label_text,
+            fontsize=7.5,
+            color="dimgray",
+            verticalalignment="bottom",
+        )
+
     plt.xlabel("Grid Size (N)")
     plt.ylabel("Peak VRAM (GiB)")
     # plt.title("GPU Memory Consumption Scaling")
