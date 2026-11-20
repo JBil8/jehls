@@ -190,3 +190,12 @@ def setup_run_env(args) -> str:
 
     os.makedirs(run_dir, exist_ok=True)
     return run_dir
+
+
+def save_run_config(run_dir: str, args) -> str:
+    """Writes every effective CLI/config value for this run to config.txt."""
+    path = os.path.join(run_dir, "config.txt")
+    with open(path, "w") as fh:
+        for key in sorted(vars(args)):
+            fh.write(f"{key} = {getattr(args, key)}\n")
+    return path

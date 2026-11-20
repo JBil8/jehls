@@ -1,9 +1,27 @@
+"""Compare leidenfrost sweep runs: gap scaling laws + pressure/thickness profiles.
+
+Runs are collected from ``<base_dir>/run_*/data.h5`` and selected per campaign:
+runs are filtered to a common grid size (``--N``) and deduplicated on
+``lambda_lf`` (``phys_thermal_factor``), keeping the newest ``data.h5`` per
+value unless ``--keep_all`` is passed — stale duplicates from earlier campaigns
+silently bias the power-law fits otherwise.
+
+Usage:
+    uv run python scripts/compare_leidenfrost.py [--base_dir DIR] [--N 1024]
+                                                 [--keep_all]
+"""
+
+import argparse
 import glob
 import os
 
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+
+DEFAULT_BASE_DIR = (
+    "/home/jacopo/Documents/phd_research/FSI_project/jax_ehl_3d/results/leidenfrost"
+)
 
 
 def fit_powerlaw(x, y):
@@ -17,56 +35,104 @@ def fit_powerlaw(x, y):
     return B, 10**logA
 
 
-def main():
-    # Update this path to where your sweep results are saved
-    base_dir = (
-        "/home/jacopo/Documents/phd_research/FSI_project/jax_ehl_3d/results/leidenfrost"
-    )
-
-    lambda_lfs = []
-    h_centers = []
-    h_mins = []
-    p_profs = []
-    h_profs = []
-    x_grids = []
-
-    for folder in glob.glob(os.path.join(base_dir, "run_*")):
+def load_records(base_dir: str, n_grid: int) -> list[dict]:
+    """Collects one record per readable run with a matching grid size."""
+    records = []
+    for folder in sorted(glob.glob(os.path.join(base_dir, "run_*"))):
         h5_path = os.path.join(folder, "data.h5")
         if not os.path.exists(h5_path):
             continue
 
+        name = os.path.basename(folder)
         try:
             with h5py.File(h5_path, "r") as f:
-                lambda_lf = f.attrs.get("phys_thermal_factor")
-                if lambda_lf is None:
+                lam = f.attrs.get("phys_thermal_factor")
+                if lam is None:
+                    print(f"[SKIP] {name}: no phys_thermal_factor attribute")
                     continue
-                lambda_lf = float(lambda_lf)
 
-                lambda_lfs.append(lambda_lf)
-                h_centers.append(float(f["h_central"][-1]))
-                h_mins.append(float(f["h_minimum"][-1]))
-
-                # Extract centerline pressure profile for the final snapshot
                 x_grid = f["x_grid"][:]
-                mid = len(x_grid) // 2
-                p_profs.append(f["p_snapshots"][-1, :, mid])
-                h_profs.append(f["h_snapshots"][-1, :, mid])
-                x_grids.append(x_grid)
-        except Exception as e:
-            print(f"[SKIP] Failed to read {os.path.basename(folder)}: {e}")
+                if len(x_grid) != n_grid:
+                    print(f"[SKIP] {name}: grid N={len(x_grid)} != {n_grid}")
+                    continue
 
-    if not lambda_lfs:
+                mid = len(x_grid) // 2
+                records.append(
+                    {
+                        "folder": name,
+                        "mtime": os.path.getmtime(h5_path),
+                        "lam": float(lam),
+                        "h_center": float(f["h_central"][-1]),
+                        "h_min": float(f["h_minimum"][-1]),
+                        "p_prof": f["p_snapshots"][-1, :, mid],
+                        "h_prof": f["h_snapshots"][-1, :, mid],
+                        "x_grid": x_grid,
+                        "n_snap": f["p_snapshots"].shape[0],
+                    }
+                )
+        except Exception as e:
+            print(f"[SKIP] Failed to read {name}: {e}")
+    return records
+
+
+def dedupe_by_lambda(
+    records: list[dict], keep_all: bool
+) -> tuple[list[dict], list[dict]]:
+    """Keeps the newest data.h5 per lambda value; --keep_all disables it."""
+    if keep_all:
+        return records, []
+    best: dict[float, dict] = {}
+    for rec in sorted(records, key=lambda r: r["mtime"], reverse=True):
+        best.setdefault(round(rec["lam"], 12), rec)
+    kept = list(best.values())
+    kept_ids = {id(rec) for rec in kept}
+    dropped = [rec for rec in records if id(rec) not in kept_ids]
+    return kept, dropped
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base_dir", type=str, default=DEFAULT_BASE_DIR)
+    parser.add_argument(
+        "--N", type=int, default=1024, help="Common grid size filter (x_grid length)"
+    )
+    parser.add_argument(
+        "--keep_all",
+        action="store_true",
+        help="Disable deduplication of repeated lambda_lf values",
+    )
+    args = parser.parse_args()
+
+    records = load_records(args.base_dir, args.N)
+    kept, dropped = dedupe_by_lambda(records, args.keep_all)
+
+    if not kept:
         print("[ERROR] No valid data found. Check your base_dir path.")
         return
 
-    # Sort data by lambda_lf
-    sort_idx = np.argsort(lambda_lfs)
-    lambda_lfs = np.array(lambda_lfs)[sort_idx]
-    h_centers = np.array(h_centers)[sort_idx]
-    h_mins = np.array(h_mins)[sort_idx]
-    p_profs = np.array(p_profs)[sort_idx]
-    h_profs = np.array(h_profs)[sort_idx]
-    x_grids = np.array(x_grids)[sort_idx]
+    print(f"\n--- Kept runs ({len(kept)}) ---")
+    for rec in sorted(kept, key=lambda r: r["lam"]):
+        print(
+            f"  {rec['folder']}: lambda_lf={rec['lam']:.3g}  "
+            f"N={len(rec['x_grid'])}  n_snap={rec['n_snap']}"
+        )
+    if dropped:
+        print(f"--- Dropped runs ({len(dropped)}) ---")
+        for rec in sorted(dropped, key=lambda r: r["lam"]):
+            print(
+                f"  {rec['folder']}: lambda_lf={rec['lam']:.3g}  "
+                f"(duplicate lambda, older data.h5)"
+            )
+
+    # Sort data by lambda_lf (scalars as dense arrays; profiles as lists —
+    # runs may differ in metadata and the profile plot indexes them per run)
+    sort_idx = np.argsort([rec["lam"] for rec in kept])
+    lambda_lfs = np.array([kept[i]["lam"] for i in sort_idx])
+    h_centers = np.array([kept[i]["h_center"] for i in sort_idx])
+    h_mins = np.array([kept[i]["h_min"] for i in sort_idx])
+    p_profs = [kept[i]["p_prof"] for i in sort_idx]
+    h_profs = [kept[i]["h_prof"] for i in sort_idx]
+    x_grids = [kept[i]["x_grid"] for i in sort_idx]
 
     # Mask the regimes based on abstract lambda equivalents
     hertz_mask = lambda_lfs <= 1.0
@@ -140,7 +206,7 @@ def main():
     plt.legend(loc="upper left")
     plt.tight_layout()
 
-    out_path = os.path.join(base_dir, "leidenfrost_scaling_laws.png")
+    out_path = os.path.join(args.base_dir, "leidenfrost_scaling_laws.png")
     plt.savefig(out_path, dpi=300)
     print(f"[SUCCESS] Plot saved to {out_path}")
 
@@ -148,15 +214,6 @@ def main():
     print(f"Hertzian h_center: slope = {B_center_hertz:.3f} (Theoretical: 0.250)")
     print(f"Hertzian h_min:    slope = {B_min_hertz:.3f} (Theoretical: 0.281)")
     print(f"Rigid h_center:    slope = {B_center_rigid:.3f} (Theoretical: 0.500)")
-
-    # Sort data by lambda_lf
-    sort_idx = np.argsort(lambda_lfs)
-    lambda_lfs = np.array(lambda_lfs)[sort_idx]
-    h_centers = np.array(h_centers)[sort_idx]
-    h_mins = np.array(h_mins)[sort_idx]
-    p_profs = np.array(p_profs)[sort_idx]
-    h_profs = np.array(h_profs)[sort_idx]
-    x_grids = np.array(x_grids)[sort_idx]
 
     # ---------------------------------------------------------
     # Pressure Profile and thickness profile Plot
@@ -194,7 +251,7 @@ def main():
     )
     cbar.set_label(r"$\log_{10}(\Lambda_{LF})$")
 
-    prof_out_path = os.path.join(base_dir, "leidenfrost_pressure_profiles.png")
+    prof_out_path = os.path.join(args.base_dir, "leidenfrost_pressure_profiles.png")
     plt.savefig(prof_out_path, dpi=300)
     print(f"[SUCCESS] Pressure and thickness profile plot saved to {prof_out_path}")
 

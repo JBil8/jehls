@@ -23,7 +23,12 @@ from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import run_initialization_phase, setup_domain
 from src.solvers.linear import build_dense_elastic_matrix, get_multigrid_levels
-from src.utils.cli import build_config, get_parser, setup_run_env
+from src.utils.cli import (
+    build_config,
+    get_parser,
+    save_run_config,
+    setup_run_env,
+)
 from src.utils.io import StateRecorder, redirect_output
 
 jax.config.update("jax_enable_x64", True)
@@ -40,6 +45,7 @@ def main():
         jax.config.update("jax_debug_nans", True)
 
     run_dir = setup_run_env(args)
+    save_run_config(run_dir, args)
     redirect_output(run_dir)
 
     grid_cfg = build_config(args, GridConfig)
