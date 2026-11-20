@@ -233,16 +233,6 @@ def haar_level_pred(
     return elastic_area_l > jnp.pi * (r_contact**2)
 
 
-def build_elastic_kernel_hierarchy(
-    k_fft: jnp.ndarray, grid_cfg: GridConfig, levels: int
-) -> tuple:
-    """FFT elastic kernels per multigrid level; level 0 reuses the fine kernel."""
-    return (k_fft,) + tuple(
-        precompute_elastic_kernels(grid_cfg.N // (2**i), grid_cfg.dx * (2**i))
-        for i in range(1, levels)
-    )
-
-
 # Columns per FFT batch when probing the identity in build_dense_elastic_matrix:
 # bounds the setup transient (only one batch of (2n, 2n)-padded FFT
 # intermediates is live at a time) at the cost of a few sequential passes.
