@@ -19,9 +19,12 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps, lr, extra_params=No
 
     opt_vars = {k: jnp.array(0.0) for k in bounds.keys()}
 
-    # decay lr to 10% of its value over 50 steps
+    # hold lr for 30 steps, then decay toward 1% of its value over 50 steps
     scheduler = optax.exponential_decay(
-        init_value=lr, transition_steps=50, decay_rate=0.1
+        init_value=lr,
+        transition_steps=50,
+        decay_rate=0.01,
+        transition_begin=30,
     )
     optimizer = optax.nadam(learning_rate=scheduler)
     opt_state = optimizer.init(opt_vars)

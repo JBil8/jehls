@@ -94,7 +94,7 @@ measure_one_logged() {
 #   mem_ad_chunk_cal: chunk-size calibration (see the comment at its section)
 
 FRONT_N=(128 256 512 1024 2048 4096 8192 16384)
-OPT_N=(128 256 512 1024 2048)
+OPT_N=(128 256 512 1024 2048 4096)
 CAL_N=1024
 
 set +e
@@ -129,7 +129,7 @@ for N in "${OPT_N[@]}"; do
         --NT_ini 2 \
         --NT_total 100 \
         --base_dir $SCRATCH_DIR/results \
-        --chunk_size 50)"
+        --chunk_size 10)"
 done
 
 # Chunk-size calibration for the AD program. The loss wraps one chunk in

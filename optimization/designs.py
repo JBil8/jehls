@@ -78,7 +78,7 @@ def get_zernike_slider_design():
     num_modes = 12
     # Symmetric bounds around 0.0 so opt_vars = 0.0 (sigmoid(0) = 0.5 maps to
     # the midpoint) starts at an exactly unperturbed smooth sphere
-    bounds = {f"z_{i:02d}": (-0.1, 0.1) for i in range(num_modes)}
+    bounds = {f"z_{i:02d}": (-0.3, 0.3) for i in range(num_modes)}
 
     def injection_fn(
         bounded_params, phys_cfg, grid_cfg, sim_cfg, pattern_cfg, shape_cfg
