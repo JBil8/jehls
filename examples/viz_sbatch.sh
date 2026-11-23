@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=ehl_viz
-#SBATCH --partition=mig24gb   
+#SBATCH --partition=mig24gb
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -12,19 +12,10 @@
 # Exit on error
 set -e
 
-# Sbatch spools the batch script, so $0 does not point at the repo copy;
-# restore the invocation directory (submit from the repo root)
-cd "${SLURM_SUBMIT_DIR:-.}"
-
-module purge
-
-# Force JAX to stay on CPU so it doesn't crash searching for non-existent GPUs on this node
+# CPU-only rendering job; set the platform before the shared setup is sourced.
 export JAX_PLATFORM_NAME=cpu
-export JAX_ENABLE_X64="True"
-export PYTHONUNBUFFERED="1"
+source "${SLURM_SUBMIT_DIR:-.}/examples/common.sh"
 
-
-SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
 # Execute Visualization Script
 # The hashed args (scenario, scheme, stokes, shape, dt, L, N, n, roughness)
 # must match the simulation run exactly to resolve its run dir; chunk_size

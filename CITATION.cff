@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+title: "jax-ehl-3d: a JAX-based 2D elastohydrodynamic lubrication solver"
+type: software
+authors:
+  - family-names: Bilotto
+    given-names: Jacopo
+version: 0.1.0
