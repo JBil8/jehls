@@ -151,7 +151,7 @@ def test_tangential_force_computation():
     # int (2x + x^2) dx = x^2 + x^3 / 3
     poiseuille_expected = ((x_max**2) + (x_max**3) / 3.0) * L_y
 
-    F_x_expected = form_expected + couette_expected + poiseuille_expected
+    F_x_expected = -form_expected + couette_expected - poiseuille_expected
 
     # Tolerance must absorb numerical integration error (Riemann sum vs analytic)
     tolerance = 1e-3

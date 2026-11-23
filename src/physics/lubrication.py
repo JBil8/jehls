@@ -164,11 +164,11 @@ def compute_tangential_forces(
 
     dA = dx * dx
 
-    fx_form = jnp.sum(p * dh_dx) * dA
-    fy_form = jnp.sum(p * dh_dy) * dA
+    fx_form = -jnp.sum(p * dh_dx) * dA
+    fy_form = -jnp.sum(p * dh_dy) * dA
 
-    tau_x = (beta_x / (6.0 * stokes * h)) + 0.5 * h * dp_dx
-    tau_y = (beta_y / (6.0 * stokes * h)) + 0.5 * h * dp_dy
+    tau_x = (beta_x / (6.0 * stokes * h)) - 0.5 * h * dp_dx
+    tau_y = (beta_y / (6.0 * stokes * h)) - 0.5 * h * dp_dy
 
     fx_visc = jnp.sum(tau_x) * dA
     fy_visc = jnp.sum(tau_y) * dA
