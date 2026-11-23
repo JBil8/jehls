@@ -43,6 +43,9 @@ def test_scalar_buffering_and_finalize(tmp_path):
         recorder.record_scalars(_chunk_history(i))
     with h5py.File(recorder.filename, "r") as f:
         assert f["time"].shape[0] == 0
+        assert f.attrs["schema_version"] == "1"
+        assert f.attrs["jax_version"]
+        assert "git_sha" in f.attrs
 
     # Crossing the threshold writes all buffered chunks in one transaction
     recorder.record_scalars(_chunk_history(SCALAR_FLUSH_EVERY - 1))

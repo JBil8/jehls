@@ -1,5 +1,6 @@
 from dataclasses import fields
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -21,6 +22,7 @@ from src.utils.cli import (
     generate_context_aware_hash,
     get_parser,
     save_run_config,
+    setup_run_env,
 )
 
 # Hashes captured from the pre-refactor tree: moving the geometry module into a
@@ -141,6 +143,34 @@ def test_save_run_config_writes_all_args(tmp_path):
 def test_generate_context_aware_hash_stable(case):
     args = get_parser().parse_args(HASH_ARGVS[case])
     assert generate_context_aware_hash(args) == HASH_GOLDEN[case]
+
+
+def test_hash_includes_non_default_roughness_seed():
+    base = ["--scenario", "impact", "--add_roughness", "True"]
+    a = get_parser().parse_args(base)
+    b = get_parser().parse_args([*base, "--seed", "7"])
+    assert generate_context_aware_hash(a) != generate_context_aware_hash(b)
+
+
+def test_hash_includes_non_default_initial_gap_for_impact():
+    base = ["--scenario", "impact"]
+    a = get_parser().parse_args(base)
+    b = get_parser().parse_args([*base, "--initial_gap", "0.5"])
+    assert generate_context_aware_hash(a) != generate_context_aware_hash(b)
+
+
+def test_setup_run_env_refuses_existing_run(tmp_path):
+    args = get_parser().parse_args(
+        ["--scenario", "impact", "--N", "64", "--base_dir", str(tmp_path)]
+    )
+    run_dir = setup_run_env(args, require_fresh=True)
+    Path(run_dir, "data.h5").write_bytes(b"existing")
+
+    with pytest.raises(SystemExit, match="Refusing to overwrite"):
+        setup_run_env(args, require_fresh=True)
+
+    args.overwrite = True
+    assert setup_run_env(args, require_fresh=True) == run_dir
 
 
 def test_hash_deps_cover_all_enum_members():

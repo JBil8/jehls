@@ -1,17 +1,79 @@
+import hashlib
 import os
+import subprocess
+import sys
 from dataclasses import asdict
+from datetime import datetime, timezone
 from enum import Enum
+from pathlib import Path
 
 import h5py
+import jax
 import numpy as np
 
 from src.state import ChunkHistory
 from src.utils.grid import grid_coords
 
+# Bump when the HDF5 layout/attribute contract changes.
+HDF5_SCHEMA_VERSION = "1"
+
 # Chunks buffered in host memory before a scalar write+flush. Amortizes the
 # per-chunk h5 file-open/resize/flush cost. A crash loses at
 # most this many chunks of scalars; grid snapshots are written immediately.
 SCALAR_FLUSH_EVERY = 20
+
+
+def _git_state() -> tuple[str, bool]:
+    """Best-effort (commit SHA, dirty) for the current checkout."""
+    root = Path(__file__).resolve().parents[2]
+    try:
+        sha = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        ).stdout.strip()
+        porcelain = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return "", False
+    return sha, bool(porcelain.strip())
+
+
+def _uv_lock_sha256() -> str:
+    lock = Path(__file__).resolve().parents[2] / "uv.lock"
+    try:
+        return hashlib.sha256(lock.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _provenance_attrs() -> dict:
+    sha, dirty = _git_state()
+    try:
+        device_kind = jax.devices()[0].device_kind
+    except (RuntimeError, IndexError):
+        device_kind = "unknown"
+    return {
+        "schema_version": HDF5_SCHEMA_VERSION,
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "python_version": sys.version.split()[0],
+        "sys_platform": sys.platform,
+        "jax_version": jax.__version__,
+        "numpy_version": np.__version__,
+        "jax_backend": jax.default_backend(),
+        "device_kind": device_kind,
+        "git_sha": sha,
+        "git_dirty": dirty,
+        "uv_lock_sha256": _uv_lock_sha256(),
+    }
+
 
 # 1D Scalar Arrays (one resizable dataset per key)
 SCALAR_KEYS = [
@@ -81,6 +143,8 @@ class StateRecorder:
                     f.attrs[f"{prefix}_{k}"] = val
 
             f.attrs["mode"] = phys_cfg.scheme.value
+            for key, value in _provenance_attrs().items():
+                f.attrs[key] = value
 
             x, _, _ = grid_coords(grid_cfg)
             f.create_dataset("x_grid", data=np.asarray(x))
