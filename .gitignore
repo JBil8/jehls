@@ -11,21 +11,21 @@ wheels/
 results/
 figures/
 *.csv
+*.h5
+*.npz
 data_comparison/
 personal_notes/
 .vscode/
-scripts/*.pdf
-scripts/*.txt
-scripts/make_gif.py
-scripts/flow_zoom_insets.py
+
+# Analysis/plotting scripts live in a separate private repository
+scripts/
 
 # logs
 logs/
 mlruns/
 mlflow.db
 .profiling/
-benchmarks/*.out
-benchmarks/old_explicit/solve/
+benchmarks/**/*.out
 
 # AI
 AGENTS.md

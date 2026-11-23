@@ -1,65 +1,175 @@
 # jax-ehl-3d
 
-A 2D Elastohydrodynamic Lubrication (EHL) solver built with JAX, optimized for high-performance computing clusters. It couples the Reynolds equation with elastic deformation using FFT-based Boussinesq integrals and solves the semi-implicit system using a matrix-free conjugate gradient algorithm with a geometric-multigrid weighted-Jacobi preconditioner.
+A 2D-surface (3D geometry) Elastohydrodynamic Lubrication (EHL) solver built
+with JAX and targeted at high-performance computing clusters. It couples the
+Reynolds equation with elastic deformation through FFT-based Boussinesq
+integrals and solves the semi-implicit system matrix-free with a
+geometric-multigrid-preconditioned conjugate gradient.
 
-## Technical Architecture
-* **Core:** JAX (XLA compiled)
-* **Solver:** Matrix-free Conjugate Gradient (`jax.scipy.sparse.linalg.cg`)
-* **Coupling:** Finite volume lubrication + real-FFT (rfft2) elastic kernels
-* **Precision:** 64-bit floating point (`FP64`)
-* **Inverse design:** gradient training through the full simulation (implicit-diff CG + double `jax.checkpoint`)
-* **Environment Management:** `uv`
+The formulation follows the dimensionless EHL model of Liu et al. (2022); all
+variables are dimensionless unless stated otherwise.
 
-## Prerequisites
-* Python `3.12.*`
-* JAX `>=0.4.38`
-* HPC Cluster with NVIDIA GPUs (H100 recommended; avoid L40s due to severe FP64 hardware throttling) for production runs.
+## Requirements
+
+- Linux x86_64, Python 3.12.
+- [uv](https://docs.astral.sh/uv/) for environment management.
+- CPU-only is sufficient for the test suite and small cases.
+- Production runs require an NVIDIA GPU: an H100 is recommended. Avoid L40s,
+  which throttle FP64 heavily.
+
+The tested environment is pinned in `uv.lock`; that file is the source of
+truth for reproducible runs.
 
 ## Installation
 
-Dependency management is handled entirely by `uv`. Do not load system CUDA modules to avoid `LD_LIBRARY_PATH` collisions.
-
-`uv sync` installs a CPU-only environment (enough to run the test suite). For GPU-accelerated runs, add the `cuda12` extra:
-
 ```bash
-git clone
-uv sync --extra cuda12
+git clone https://gitlab.epfl.ch/bilotto/jax_ehl_3d.git
+cd jax_ehl_3d
+uv sync                  # CPU-only environment (tests, small runs)
+uv sync --extra cuda12   # CUDA 12 JAX wheels
 ```
 
-## Execution 
+Do not load system CUDA modules when using the `cuda12` extra; `LD_LIBRARY_PATH`
+collisions break the bundled wheels.
+
+A read-only GitHub mirror may be available; use the canonical GitLab repository
+for issues and pull requests.
+
+## Quick start (CPU)
 
 ```bash
-sbatch examples/submit_kuma.sh          # forward simulation (h100)
-sbatch examples/submit_optimization.sh  # inverse design (b200)
+uv run python main.py \
+    --scenario impact \
+    --N 128 \
+    --NT_ini 10 \
+    --NT_total 50 \
+    --chunk_size 10 \
+    --base_dir results
 ```
+
+Every run writes to a content-addressed directory:
+
+```text
+results/<scenario>/run_<hash>/
+├── data.h5      # grids, scalars and run provenance
+├── config.txt   # effective CLI values
+├── run.out      # stdout
+└── run.err      # stderr
+```
+
+The run-directory hash is an identifier, not a full config fingerprint. The
+simulation refuses to reuse an existing run directory unless `--overwrite` is
+passed, so results are never truncated silently. Pass `--overwrite` only when
+you intend to replace the previous run.
+
+Inspect the full CLI (generated from the config dataclasses):
+
+```bash
+uv run python main.py --help
+```
+
+## HPC runs
+
+`examples/*.sh` are EPFL cluster templates (Slurm partitions, `/scratch`, GPU
+types). Shared environment setup lives in `examples/common.sh`; per-job
+resources stay in each script's `#SBATCH` header. Adapt the headers and
+`SCRATCH_DIR` to your site, and create `logs/` before submitting:
+
+```bash
+mkdir -p logs
+sbatch examples/submit_kuma.sh
+```
+
+Submit from the repository root because Slurm spools the batch script and the
+examples source `examples/common.sh` from there. The common setup disables JAX
+preallocation, forces FP64, and `module purge`s to avoid CUDA library
+collisions. Keep those settings unless you know your environment needs
+otherwise.
+
+## Inverse design
+
+```bash
+uv run python optimize.py --scenario tribology --N 512
+```
+
+`--scenario` is required; `--design` and `--objective` fall back to the recorded
+per-scenario defaults (`optimization/api.py`). See
+`examples/submit_optimization_*.sh` for full production settings. Metrics and
+per-step histories are logged to MLflow (experiment `inverse_design`). By
+default MLflow uses the current directory; set `MLFLOW_TRACKING_URI` to redirect
+it.
+
+## Visualization
+
+The visualizer resolves a run directory from the same hashed arguments as the
+simulation, so pass the arguments that identify that run:
+
+```bash
+uv run python src/utils/viz.py \
+    --scenario impact \
+    --N 128 \
+    --NT_ini 10 \
+    --NT_total 50 \
+    --chunk_size 10 \
+    --base_dir results
+```
+
+See `examples/viz_sbatch.sh` for a full invocation. Snapshot-to-scalar alignment
+also requires the same `chunk_size` and `grid_save_interval`; the run hash does
+not include those values.
+
+## Scenarios and schemes
+
+| Scenario | Purpose |
+|---|---|
+| `impact` | Normal/oblique approach, rebound and restitution |
+| `tribology` | Load-controlled sliding contact with optional topography |
+| `leidenfrost` | Thermal/levitation variant |
+| `adhesion` | Pull-off/adhesion force curves |
+| `steady_sliding` | Steady-state indentation and sliding |
+
+Schemes: `inertial`, `load_control`, `prescribed`. Additional options such as
+cavitation, fractal roughness, sliding patterns and the Zernike slider design
+are exposed by the CLI.
+
+## Output data
+
+`data.h5` contains:
+
+- `x_grid`: cell-centre coordinates.
+- 1D scalar arrays: `time`, `D`, `V`, `Force`, `Fx`, `Fy`, `h_central`,
+  `h_minimum`, `residual`, `x_shift`, `n_iter_p0`, `n_iter_pV`, `converged`.
+  The iteration counters are `-1` unless `--count_iterations True` is used.
+- `p_snapshots`, `h_snapshots`: grids of shape `(n_snapshots, N, N)`.
+- Config attributes prefixed `grid_`, `phys_`, `shape_`, `pattern_`, `sim_`.
+- Provenance attributes: `schema_version`, `created_utc`, `python_version`,
+  `jax_version`, `numpy_version`, `jax_backend`, `device_kind`, `git_sha`,
+  `git_dirty`, `uv_lock_sha256`.
+
+## Reproducibility
+
+- `uv.lock` pins the full environment; use it for production runs.
+- Fixed seeds are used for stochastic roughness; non-default seeds are part of
+  the run identity.
+- The git commit, dirty state and lockfile hash are stored in every `data.h5`.
+- Bitwise reproducibility across different hardware/driver stacks is not
+  guaranteed; pin the JAX/XLA version and GPU type when exact agreement matters.
+
+Figure-generation and analysis scripts are maintained in a separate private
+repository and are not distributed with this application. They are available to
+reviewers on request and will be archived with the paper.
 
 ## Development
 
 ```bash
-uv run pre-commit install   # ruff lint+format on every commit
-uv run pyright              # static type checking (config in pyproject.toml)
-uv run pytest               # test suite (slow-marker tests excluded by default)
+uv run pre-commit install   # lint + formatting + repository hygiene
+uv run ruff check .
+uv run ruff format --check .
+uv run pyright
+uv run pytest               # fast suite; slow FP64 FFT tests are excluded
+uv run pytest -m slow       # slow float64 FFT tests
 ```
 
-## Visualization
+## License
 
-```bash
-uv run python src/utils/viz.py
-```
-
-## Inverse Design
-
-```bash
-uv run python optimize.py
-```
-
-Metrics and per-step chunk histories are logged to MLflow (experiment `inverse_design`). The unrolled simulation and backward pass form one XLA program, so compile time — not VRAM — sets the practical N/NT limits.
-
-## Memory Profiling
-
-```bash
-sbatch benchmarks/memory_profile.sh
-```
-
-Three labeled sweeps (forward-only impact, load-control tribology, one-step inverse design) sharing time/chunk flags, reporting peak VRAM per grid size.
-
+A license will be added before the public release.

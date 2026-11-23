@@ -1,6 +1,5 @@
 # CI for jax-ehl-3d: lint + fast test suite on CPU-only runners.
-# GPU-dependent work (slow float64 FFT tests, benchmarks, HPC runs) stays on
-# the cluster; the cuda12 extra is deliberately NOT installed here.
+# the cluster; the cuda12 extra is NOT installed here.
 stages:
   - check
 
@@ -25,11 +24,12 @@ workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
 
 lint:
   stage: check
   script:
-    - uv sync --frozen --group dev
+    - uv sync --locked --group dev
     - uv run ruff check .
     - uv run ruff format --check .
   tags:
@@ -38,13 +38,13 @@ lint:
 test:
   stage: check
   script:
-    - uv sync --frozen --group dev
+    - uv sync --locked --group dev
     - uv run pytest -n auto
 
 typecheck:
   stage: check
   script:
-    - uv sync --frozen --group dev
+    - uv sync --locked --group dev
     - uv run pyright
   tags:
     - epfl-cpu

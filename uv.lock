@@ -934,7 +934,6 @@ dependencies = [
     { name = "numpy", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "optax", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "pyvista", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "scipy", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "tqdm", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
 ]
 
@@ -965,7 +964,6 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "optax", specifier = ">=0.2.0" },
     { name = "pyvista", specifier = ">=0.49.0" },
-    { name = "scipy", specifier = ">=1.13.0" },
     { name = "tqdm", specifier = ">=4.66.0" },
 ]
 provides-extras = ["cuda12"]

@@ -207,7 +207,14 @@ def get_multigrid_levels(grid_cfg: GridConfig) -> int:
     # max(1, ...): grids below the 32 floor (N < 32) would otherwise yield
     # level 0 -> 2**(levels-1) = 0.5 in solve_pressure and unbounded
     # recursion in v_cycle.
-    return max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
+    levels = max(1, int(math.log2(grid_cfg.N)) - int(math.log2(target_coarse_N)) + 1)
+    stride = 2 ** (levels - 1)
+    if grid_cfg.N % stride:
+        raise ValueError(
+            f"N={grid_cfg.N} is not divisible by the multigrid restriction "
+            f"stride {stride} ({levels} levels)"
+        )
+    return levels
 
 
 def haar_level_pred(
