@@ -18,7 +18,12 @@ from optimization.loss import create_loss_function
 from optimization.objectives import OBJECTIVE_REGISTRY, get_objective
 from optimization.runner import run_single_seed_optimization
 from src.physics.initialization import setup_domain
-from src.utils.cli import build_config, get_parser
+from src.utils.cli import (
+    build_config,
+    get_parser,
+    validate_execution_config,
+    validate_optimizer_settings,
+)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -202,6 +207,9 @@ def run_inverse_design(
     shape_cfg = build_config(args, ShapeConfig)
     pattern_cfg = build_config(args, PatternConfig)
     sim_cfg = build_config(args, SimulationConfig)
+
+    validate_execution_config(grid_cfg, shape_cfg, pattern_cfg, sim_cfg)
+    validate_optimizer_settings(num_steps, lr, args.warmup_chunks)
 
     if sim_cfg.count_iterations:
         raise ValueError(

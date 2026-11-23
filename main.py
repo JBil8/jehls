@@ -28,6 +28,7 @@ from src.utils.cli import (
     get_parser,
     save_run_config,
     setup_run_env,
+    validate_execution_config,
 )
 from src.utils.io import StateRecorder, redirect_output
 
@@ -44,15 +45,20 @@ def main():
     if args.debug_nans:
         jax.config.update("jax_debug_nans", True)
 
-    run_dir = setup_run_env(args)
+    try:
+        grid_cfg = build_config(args, GridConfig)
+        phys_cfg = build_config(args, PhysicsConfig)
+        shape_cfg = build_config(args, ShapeConfig)
+        pattern_cfg = build_config(args, PatternConfig)
+        sim_cfg = build_config(args, SimulationConfig)
+        validate_execution_config(grid_cfg, shape_cfg, pattern_cfg, sim_cfg)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    multigrid_levels = get_multigrid_levels(grid_cfg)
+
+    run_dir = setup_run_env(args, require_fresh=True)
     save_run_config(run_dir, args)
     redirect_output(run_dir)
-
-    grid_cfg = build_config(args, GridConfig)
-    phys_cfg = build_config(args, PhysicsConfig)
-    shape_cfg = build_config(args, ShapeConfig)
-    pattern_cfg = build_config(args, PatternConfig)
-    sim_cfg = build_config(args, SimulationConfig)
 
     # ----------------- SETUP -----------------
     _x, X, Y, _base_shape, static_shape, k_fft = setup_domain(
@@ -61,7 +67,6 @@ def main():
     del _base_shape  # dead once static_shape exists; frees an (N, N) f64 buffer
 
     # Step-invariant preconditioner data, built once for the whole run
-    multigrid_levels = get_multigrid_levels(grid_cfg)
     n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
     k_fft_coarsest = precompute_elastic_kernels(
         n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
@@ -103,6 +108,7 @@ def main():
 
     t0 = time.perf_counter()
     io_time = 0.0
+    nan_detected = False
     num_chunks = sim_cfg.NT_total // sim_cfg.chunk_size
     print(
         f"Simulating {sim_cfg.NT_total} coupled steps on {platform}"
@@ -143,12 +149,16 @@ def main():
         if is_profiling_chunk:
             jax.profiler.stop_trace()
 
-        # Check for early exit (e.g., rebound) — one device sync per chunk
+        # Check for early exit (NaN or rebound) — one device sync per chunk
         is_inertial = phys_cfg.scheme == IntegrationScheme.INERTIAL
-        rebound = (state.V > 0) & (state.D > 1.0) if is_inertial else False
-        if float(jnp.isnan(state.D) | rebound):
-            restitution_coefficient = float(state.V)
+        if bool(jnp.isnan(state.D)):
+            print(f"\nNaN detected at t={state.t:.3f}; stopping the run.")
+            nan_detected = True
+            break
 
+        rebound = bool((state.V > 0) & (state.D > 1.0)) if is_inertial else False
+        if rebound:
+            restitution_coefficient = float(state.V)
             print(
                 f"\nRebound detected early at t={state.t:.3f}, "
                 f"restitution coefficient: {restitution_coefficient:.3f}"
@@ -164,6 +174,9 @@ def main():
         f"Physics engine execution completed in {total_time:.3f} seconds "
         f"(recorder I/O: {io_time:.3f} seconds)."
     )
+
+    if nan_detected:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

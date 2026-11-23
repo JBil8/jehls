@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from jax.core import Tracer
 from jax.tree_util import register_pytree_node_class
 
 
@@ -61,6 +62,15 @@ class GridConfig:
     N: int = 128
     L: float = 3.0
 
+    def __post_init__(self) -> None:
+        # tree_unflatten reconstructs configs with traced dynamic fields.
+        if isinstance(self.N, Tracer) or isinstance(self.L, Tracer):
+            return
+        if self.N <= 0 or self.N % 2:
+            raise ValueError(f"N must be a positive even integer, got {self.N}")
+        if self.L <= 0:
+            raise ValueError(f"L must be positive, got {self.L}")
+
     @property
     def dx(self) -> float:
         return self.L / self.N
@@ -78,6 +88,14 @@ class PhysicsConfig:
     thermal_factor: float = 0.0  # for leidenfrost scenario
     prescribed_v: float = 0.0  # for prescribed kinematics scheme
 
+    def __post_init__(self) -> None:
+        if isinstance(self.stokes, Tracer) or isinstance(self.mass, Tracer):
+            return
+        if self.stokes <= 0:
+            raise ValueError(f"stokes must be positive, got {self.stokes}")
+        if self.mass <= 0:
+            raise ValueError(f"mass must be positive, got {self.mass}")
+
     @property
     def lambda_lub(self) -> float:
         return 1.0 / self.stokes if self.stokes > 0 else 0.0
@@ -93,6 +111,20 @@ class ShapeConfig:
     A_lobs: float = 0.1
     add_roughness: bool = False
     roughness_amp: float = 0.001
+
+    def __post_init__(self) -> None:
+        if isinstance(self.n, Tracer) or isinstance(self.roughness_amp, Tracer):
+            return
+        if self.n <= 0:
+            raise ValueError(f"shape exponent n must be positive, got {self.n}")
+        if self.aspect_ratio <= 0:
+            raise ValueError(f"aspect_ratio must be positive, got {self.aspect_ratio}")
+        if self.n_lobs < 1:
+            raise ValueError(f"n_lobs must be at least 1, got {self.n_lobs}")
+        if self.roughness_amp < 0:
+            raise ValueError(
+                f"roughness_amp must be non-negative, got {self.roughness_amp}"
+            )
 
 
 @pytree_config(static_fields=("pattern_enable", "pattern_type"))
@@ -114,6 +146,33 @@ class PatternConfig:
     zernike_radius: float = 1.25  # window radius; keep < L/2 so the disk fits
     zernike_max_amp: float = 0.10  # tanh envelope cap on the pointwise excursion
     zernike_coeffs: tuple = (0.0,) * 12
+
+    def __post_init__(self) -> None:
+        if isinstance(self.pattern_amp, Tracer):
+            return
+        if len(self.zernike_coeffs) != 12:
+            raise ValueError(
+                "zernike_coeffs must have exactly 12 entries, got "
+                f"{len(self.zernike_coeffs)}"
+            )
+        if not self.pattern_enable:
+            return
+        if self.pattern_width <= 0:
+            raise ValueError(
+                f"pattern_width must be positive, got {self.pattern_width}"
+            )
+        if self.wavelength <= 0:
+            raise ValueError(f"wavelength must be positive, got {self.wavelength}")
+        if self.n_spiral < 1:
+            raise ValueError(f"n_spiral must be at least 1, got {self.n_spiral}")
+        if self.zernike_radius <= 0:
+            raise ValueError(
+                f"zernike_radius must be positive, got {self.zernike_radius}"
+            )
+        if self.zernike_max_amp < 0:
+            raise ValueError(
+                f"zernike_max_amp must be non-negative, got {self.zernike_max_amp}"
+            )
 
 
 @pytree_config(
@@ -151,3 +210,27 @@ class SimulationConfig:
     # level l runs the Haar detail-split smoother when the elasticity-dominated
     # mask area sum(h_l < haar_margin * h*_l) * dx_l^2 exceeds pi * r_contact^2
     # (unhashed, traced -> no recompile)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.dt, Tracer) or isinstance(self.NT_total, Tracer):
+            return
+        if self.dt <= 0:
+            raise ValueError(f"dt must be positive, got {self.dt}")
+        if self.NT_ini < 0:
+            raise ValueError(f"NT_ini must be non-negative, got {self.NT_ini}")
+        if self.NT_total <= 0:
+            raise ValueError(f"NT_total must be positive, got {self.NT_total}")
+        if self.chunk_size <= 0:
+            raise ValueError(f"chunk_size must be positive, got {self.chunk_size}")
+        if self.max_iter <= 0:
+            raise ValueError(f"max_iter must be positive, got {self.max_iter}")
+        if self.tolerance <= 0:
+            raise ValueError(f"tolerance must be positive, got {self.tolerance}")
+        if self.grid_save_interval <= 0:
+            raise ValueError(
+                f"grid_save_interval must be positive, got {self.grid_save_interval}"
+            )
+        if self.seed < 0:
+            raise ValueError(f"seed must be non-negative, got {self.seed}")
+        if self.haar_margin <= 0:
+            raise ValueError(f"haar_margin must be positive, got {self.haar_margin}")

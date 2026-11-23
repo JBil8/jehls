@@ -78,6 +78,14 @@ def generate_context_aware_hash(args) -> str:
 
     if getattr(args, "add_roughness", False):
         hash_dict["roughness_amp"] = args.roughness_amp
+        # Non-default seeds generate a different roughness realization.
+        if getattr(args, "seed", 42) != 42:
+            hash_dict["seed"] = args.seed
+
+    # initial_gap sets the startup ramp for every scenario, not just adhesion;
+    # keep the key conditional so default-config legacy hashes are unchanged.
+    if getattr(args, "initial_gap", 1.0) != 1.0:
+        hash_dict["initial_gap"] = args.initial_gap
 
     # cavitation Dependency
     if getattr(args, "use_cavitation", False):
@@ -150,6 +158,11 @@ def get_parser() -> argparse.ArgumentParser:
         choices=["impact", "tribology", "leidenfrost", "adhesion", "steady_sliding"],
     )
     parser.add_argument("--base_dir", type=str, default="results")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting an existing data.h5/config.txt in the run directory",
+    )
     parser.add_argument("--profile", action="store_true", help="Enable profiling")
     parser.add_argument(
         "--profile_dir",
@@ -186,6 +199,46 @@ def build_config(args, config_class):
     return config_class(**kwargs)
 
 
+def validate_execution_config(
+    grid_cfg: GridConfig,
+    shape_cfg: ShapeConfig,
+    pattern_cfg: PatternConfig,
+    sim_cfg: SimulationConfig,
+) -> None:
+    """Cross-field invariants that must hold before a simulation is launched.
+
+    Field-level checks live in the dataclass ``__post_init__`` methods; these
+    are the execution-only constraints (chunking and multigrid strides) that
+    would otherwise silently drop steps or mis-shape the hierarchy.
+    """
+    from src.solvers.linear import get_multigrid_levels
+
+    get_multigrid_levels(grid_cfg)  # validates the restriction stride
+
+    if sim_cfg.chunk_size > sim_cfg.NT_total:
+        raise ValueError(
+            f"chunk_size ({sim_cfg.chunk_size}) exceeds NT_total "
+            f"({sim_cfg.NT_total}); the run would execute zero chunks."
+        )
+    if sim_cfg.NT_total % sim_cfg.chunk_size:
+        raise ValueError(
+            f"NT_total ({sim_cfg.NT_total}) must be divisible by chunk_size "
+            f"({sim_cfg.chunk_size}); otherwise steps would be silently dropped."
+        )
+
+
+def validate_optimizer_settings(
+    num_steps: int, lr: float, warmup_chunks: int | None = None
+) -> None:
+    """Validates resolved inverse-design optimizer settings."""
+    if num_steps <= 0:
+        raise ValueError(f"num_steps must be positive, got {num_steps}")
+    if lr <= 0:
+        raise ValueError(f"lr must be positive, got {lr}")
+    if warmup_chunks is not None and warmup_chunks < 0:
+        raise ValueError(f"warmup_chunks must be non-negative, got {warmup_chunks}")
+
+
 def config_from_attrs(attrs, config_class, prefix: str):
     """Reconstructs a config dataclass from flat HDF5 attributes.
 
@@ -218,10 +271,15 @@ def config_from_attrs(attrs, config_class, prefix: str):
     return config_class(**kwargs)
 
 
-def setup_run_env(args) -> str:
-    """Builds a unique hierarchical output directory using a config hash."""
+def setup_run_env(args, *, require_fresh: bool = False) -> str:
+    """Builds a unique hierarchical output directory using a config hash.
 
-    # Generate the 6-character hash using the strict physical context
+    ``require_fresh`` is used by simulation entry points: an existing run is
+    never truncated silently. Readers (visualization/analysis) keep the
+    default and simply resolve the existing directory.
+    """
+
+    # Short content-addressed identifier for the run directory
     short_hash = generate_context_aware_hash(args)[:6]
 
     # Construct a safe, bounded path
@@ -229,6 +287,19 @@ def setup_run_env(args) -> str:
     run_dir = os.path.join(args.base_dir, args.scenario, folder_name)
 
     os.makedirs(run_dir, exist_ok=True)
+
+    if require_fresh and not getattr(args, "overwrite", False):
+        existing = [
+            name
+            for name in ("data.h5", "config.txt")
+            if os.path.exists(os.path.join(run_dir, name))
+        ]
+        if existing:
+            raise SystemExit(
+                f"Refusing to overwrite existing run directory {run_dir} "
+                f"({', '.join(existing)} present). Pass --overwrite to replace it."
+            )
+
     return run_dir
 
 
