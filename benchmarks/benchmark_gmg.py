@@ -22,12 +22,13 @@ The resolved crossover h* = (K_00*dx^2/(dt*stokes))^(1/3) is recorded per row.
 Preconditioner variants (identical across states): unconditioned baseline,
 GMG with the legacy exact K_00 diagonal at every level, and the Haar detail
 split (uniform per-level hierarchy: smooth/rough validate no regression away
-from the pure elastic limit, deep quantifies the win). The per-level
-production criterion (haar_level_pred dispatch) is available as the
-haar_auto arm and the incumbent top-level dispatch as the haar_top arm --
-both exercised by benchmark_haar_levels.py. The former GMG+adaptive arm was
-removed: measured inert on the deep pocket and the elastic-weight mechanism
-is slated for removal.
+from the pure elastic limit, deep quantifies the win). Passing --with_auto
+appends the production per-level haar_level_pred dispatch (the mixing rules
+of haar_margin/r_contact are exposed as CLI flags) as a fourth GMG+auto arm;
+the incumbent top-level dispatch remains the haar_top arm -- both static
+dispatch arms are exercised by benchmark_haar_levels.py. The former
+GMG+adaptive arm was removed: measured inert on the deep pocket and the
+elastic-weight mechanism is slated for removal.
 """
 
 import argparse
@@ -139,6 +140,8 @@ def solve_pressure_benchmark(
     haar: bool = False,
     haar_auto: bool = False,
     haar_top: bool = False,
+    haar_margin: float = 2.0,
+    r_contact: float = 0.32,
     tol: float = 1e-7,
     maxiter: int = 1000,
 ):
@@ -204,7 +207,14 @@ def solve_pressure_benchmark(
 
         if haar_auto:
             haar_hierarchy = tuple(
-                haar_level_pred(h_hierarchy[lvl], dx * (2**lvl), dt, stokes)
+                haar_level_pred(
+                    h_hierarchy[lvl],
+                    dx * (2**lvl),
+                    dt,
+                    stokes,
+                    haar_margin,
+                    r_contact,
+                )
                 for lvl in range(n_intermediate)
             )
 
@@ -212,7 +222,9 @@ def solve_pressure_benchmark(
                 return run_cycle(x, haar_hierarchy)
 
         elif haar_top:
-            haar_top_pred = haar_level_pred(h_old, dx, dt, stokes)
+            haar_top_pred = haar_level_pred(
+                h_old, dx, dt, stokes, haar_margin, r_contact
+            )
 
             def M_op(x):
                 return jax.lax.cond(
@@ -259,6 +271,9 @@ def run_benchmark(
     out_file: str = "benchmarks/gmg_scaling_benchmark.csv",
     grids=None,
     rough_seed: int = 0,
+    with_auto: bool = False,
+    haar_margin: float = 2.0,
+    r_contact: float = 0.32,
 ):
     grid_sizes = (
         grids if grids is not None else [128, 256, 512, 1024, 2048, 4096, 8192, 16384]
@@ -325,20 +340,24 @@ def run_benchmark(
 
             # Preconditioner variants, identical across states: unconditioned
             # baseline, legacy GMG (exact K_00 diagonal at every level), and
-            # the Haar detail split (uniform per-level hierarchy). The
-            # adaptive elastic weight arm was removed:
+            # the Haar detail split (uniform per-level hierarchy, so the whole
+            # cycle specializes at trace time). --with_auto appends the
+            # production per-level haar_level_pred dispatch as a fourth arm.
+            # The adaptive elastic weight arm was removed:
             # measured inert on the deep pocket (26/27, 36/39 -- identical to
             # legacy GMG) and the weight mechanism is slated for removal.
             variants = [
-                ("None", False, False),
-                ("GMG", True, False),
-                ("GMG+haar", True, True),
+                ("None", False, {}),
+                ("GMG", True, {}),
+                ("GMG+haar", True, {"haar": True}),
             ]
+            if with_auto:
+                variants.append(("GMG+auto", True, {"haar_auto": True}))
 
             for state_name, h_old in states:
                 p_guess = jnp.zeros_like(h_old)
 
-                for precond_label, use_gmg, haar in variants:
+                for precond_label, use_gmg, arm_kwargs in variants:
                     # Warm-up (forces JIT compilation; one executable per
                     # variant -- haar is a static flag, so GMG+haar compiles
                     # its own program)
@@ -355,7 +374,9 @@ def run_benchmark(
                         cfg,
                         grid_cfg,
                         use_gmg,
-                        haar=haar,
+                        haar_margin=haar_margin,
+                        r_contact=r_contact,
+                        **arm_kwargs,
                     )
                     jax.block_until_ready((p0, pV))
                     print(
@@ -387,7 +408,9 @@ def run_benchmark(
                             cfg,
                             grid_cfg,
                             use_gmg,
-                            haar=haar,
+                            haar_margin=haar_margin,
+                            r_contact=r_contact,
+                            **arm_kwargs,
                         )
                         jax.block_until_ready((p0, pV))
                         total_time += time.perf_counter() - t0_run
@@ -427,10 +450,30 @@ if __name__ == "__main__":
         nargs="+",
         default=[128, 256, 512, 1024, 2048, 4096, 8192, 16384],
     )
+    parser.add_argument(
+        "--with_auto",
+        action="store_true",
+        help="Append the production per-level haar_level_pred dispatch arm.",
+    )
+    parser.add_argument(
+        "--haar_margin",
+        type=float,
+        default=2.0,
+        help="Depth multiplier of the production dispatch criterion.",
+    )
+    parser.add_argument(
+        "--r_contact",
+        type=float,
+        default=0.32,
+        help="Elastic-footprint radius threshold of the dispatch criterion.",
+    )
     run_args = parser.parse_args()
     run_benchmark(
         num_runs=run_args.num_runs,
         out_file=run_args.out,
         grids=run_args.grids,
         rough_seed=run_args.rough_seed,
+        with_auto=run_args.with_auto,
+        haar_margin=run_args.haar_margin,
+        r_contact=run_args.r_contact,
     )
