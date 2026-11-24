@@ -204,90 +204,91 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     print(f"Selected t={t[idx_scalar]:.3f} (grid {idx_grid}) for 2D visualization.")
     # Shared y axis (identical spatial extent) with no horizontal gaps; the
     # per-panel colorbars stay because the three fields use different norms
-    fig3, axs3 = plt.subplots(
-        1, 3, figsize=(18, 5), sharey=True, gridspec_kw={"wspace": 0.0}
-    )
-    extent = [-L / 2, L / 2, -L / 2, L / 2]
+    # 1. Create a boolean mask (or index slice) for the visible [-L/3, L/3] region
+    # Assuming x is your 1D grid array spanning [-L/2, L/2]:
+    mask = (x >= -L / 3) & (x <= L / 3)
+    idx = np.where(mask)[0]
+    sl = slice(idx[0], idx[-1] + 1)
 
+    # Exact extent of the sliced array (avoids sub-pixel alignment shifts)
+    x_sub = x[sl]
+    extent_sub = [
+        x_sub[0] - dx / 2,
+        x_sub[-1] + dx / 2,
+        x_sub[0] - dx / 2,
+        x_sub[-1] + dx / 2,
+    ]
     p_snap = p_snapshots[idx_grid]
     h_snap = h_snapshots[idx_grid]
+
+    # Gradients on the full native (x, y) arrays: axis 0 = x (sliding
+    # direction), axis 1 = y. Transpose only the scalar magnitude for imshow.
+    dp_dx, dp_dy = np.gradient(p_snap, dx, dx)
+    qx = -args.stokes * h_snap**3 * dp_dx + args.beta_sliding * h_snap
+    qy = -args.stokes * h_snap**3 * dp_dy
+    q_mag = np.sqrt(qx**2 + qy**2).T
 
     p_plot = p_snap.T
     h_plot = h_snap.T
 
-    # Compute numerical gradients
-    dp_dx, dp_dy = np.gradient(p_plot, dx, dx)
+    # 2. Slice the 2D fields to the visible window
+    p_sub = p_plot[sl, sl]
+    h_sub = h_plot[sl, sl]
+    q_sub = q_mag[sl, sl]
 
-    # Compute flux vectors (sliding is in the x-direction)
-    beta_sliding = args.beta_sliding
-    stokes = args.stokes
-    qx = -stokes * h_plot**3 * dp_dx + beta_sliding * h_plot
-    qy = -stokes * h_plot**3 * dp_dy
-    q_mag = np.sqrt(qx**2 + qy**2)
+    fig3, axs3 = plt.subplots(
+        1, 3, figsize=(12, 5 * 2 / 3), sharey=True, gridspec_kw={"wspace": 0.0}
+    )
 
-    # Plot Pressure
-    im1 = axs3[0].imshow(p_plot, extent=extent, origin="lower", cmap="Greys_r")
-    # axs3[0].set_title("Pressure ($p$)")
-    axs3[0].set_xlim([-L / 3, L / 3])
-    axs3[0].set_ylim([-L / 3, L / 3])
+    # Plot Pressure (vmin/vmax now automatically match p_sub)
+    im1 = axs3[0].imshow(p_sub, extent=extent_sub, origin="lower", cmap="inferno")
     axs3[0].set_ylabel("y")
     axs3[0].set_xlabel("x")
     fig3.colorbar(im1, ax=axs3[0], fraction=0.046, pad=0.04, label="Pressure ($p$)")
 
     # Plot Thickness
-    h_min_val = np.nanmin(h_snap)
-    h_max_val = np.nanmax(h_snap)
     im2 = axs3[1].imshow(
-        h_plot,
-        extent=extent,
+        h_sub,
+        extent=extent_sub,
         origin="lower",
-        cmap="Greys_r",
-        norm=mpcolors.LogNorm(vmin=max(h_min_val, 1e-6), vmax=h_max_val),
+        cmap="inferno",
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(h_sub), 1e-6), vmax=np.nanmax(h_sub)),
     )
-    # axs3[1].set_title("Thickness ($h$)")
-    axs3[1].set_xlim([-L / 3, L / 3])
-    axs3[1].set_ylim([-L / 3, L / 3])
     axs3[1].set_xlabel("x")
     fig3.colorbar(im2, ax=axs3[1], fraction=0.046, pad=0.04, label="Thickness ($h$)")
 
-    # # Plot Flow Intensity
+    # Plot Flow Intensity
     im3 = axs3[2].imshow(
-        q_mag,
-        extent=extent,
+        q_sub,
+        extent=extent_sub,
         origin="lower",
-        cmap="Greys_r",
-        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_mag), 1e-8), vmax=np.nanmax(q_mag)),
+        cmap="inferno",
+        norm=mpcolors.LogNorm(vmin=max(np.nanmin(q_sub), 1e-8), vmax=np.nanmax(q_sub)),
     )
-
-    # # Generate spatial grid for quiver
-    # X, Y = np.meshgrid(x, x, indexing="ij")
-
-    # Downsample by a factor of 32 to make arrows legible
-    # stride = h_snap.shape[0] // 32
-    # axs3[2].quiver(
-    #     X[::stride, ::stride],
-    #     Y[::stride, ::stride],
-    #     qx[::stride, ::stride]
-    #     / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
-    #     qy[::stride, ::stride]
-    #     / np.sqrt(qx[::stride, ::stride] ** 2 + qy[::stride, ::stride] ** 2),
-    #     color="cyan",
-    #     pivot="mid",
-    #     scale_units="xy",
-    # )
-    # axs3[2].set_title("Flow Intensity ($|q|$)")
     axs3[2].set_xlabel("x")
-    axs3[2].set_xlim([-L / 3, L / 3])
-    axs3[2].set_ylim([-L / 3, L / 3])
     fig3.colorbar(
         im3, ax=axs3[2], fraction=0.046, pad=0.04, label="Flow Intensity ($|q|$)"
     )
 
-    # Shared y axis: tick labels only on the leftmost panel
+    # add sparse quivers to show flow direction
+    # skip = 100  # Adjust this value to control the density of arrows
+    # X_sub, Y_sub = np.meshgrid(x_sub, x_sub)
+    # qx_sub = qx[sl, sl]
+    # qy_sub = qy[sl, sl]
+    # q_mag = np.sqrt(qx_sub[::skip, ::skip] ** 2 + qy_sub[::skip, ::skip] ** 2)
+    # axs3[2].quiver(
+    #     X_sub[::skip, ::skip],
+    #     Y_sub[::skip, ::skip],
+    #     qx_sub[::skip, ::skip] / q_mag,
+    #     qy_sub[::skip, ::skip] / q_mag,
+    #     color="white",
+    #     scale=50,
+    #     width=0.002,
+    # )
+
     axs3[1].tick_params(labelleft=False)
     axs3[2].tick_params(labelleft=False)
 
-    # fig3.suptitle(f"2D Fields at {title_str} (t = {t[idx_scalar]:.3f})")
     plt.tight_layout()
     plt.savefig(os.path.join(save_dir, "snapshot_fields.png"), dpi=300)
     plt.close(fig3)
