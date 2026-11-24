@@ -23,6 +23,8 @@ source "${SLURM_SUBMIT_DIR:-.}/examples/common.sh"
 uv run python optimize.py \
     --scenario tribology \
     --design zernike_slider \
+    --objective tribology_friction \
+    --maximize False \
     --scheme load_control \
     --stokes 1.0 \
     --shape_type axisymmetric \

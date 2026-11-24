@@ -56,6 +56,7 @@ uv run python main.py \
     --tolerance 1e-7 \
     --initial_gap 0.1 \
     --beta_sliding -1.0 \
+    --count_iterations True \
     --base_dir $SCRATCH_DIR/results
     # --profile \
     # --profile_dir $SCRATCH_DIR/.profiling \

@@ -15,9 +15,17 @@ set -e
 # Shared cluster/JAX setup (submit from the repo root)
 source "${SLURM_SUBMIT_DIR:-.}/examples/common.sh"
 
-# Execute Optimization
+# Execute Optimization: minimize the steady-state friction of a chevron
+# texture. The design injects the pattern config, so the --pattern_* flags
+# below do NOT feed the loss (active only for standalone main.py runs).
 uv run python optimize.py \
     --scenario tribology \
+    --design chevron_texture \
+    --objective tribology_friction \
+    --maximize False \
+    --warmup_chunks 14 \
+    --num_steps 60 \
+    --lr 0.1 \
     --scheme load_control \
     --stokes 1.0 \
     --shape_type axisymmetric \

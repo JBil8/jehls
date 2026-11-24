@@ -15,9 +15,16 @@ set -e
 # Shared cluster/JAX setup (submit from the repo root)
 source "${SLURM_SUBMIT_DIR:-.}/examples/common.sh"
 
-# Execute Optimization
+# Execute Optimization: maximize the restitution coefficient of a ring-defect
+# impact. The design injects the pattern config, so no --pattern_* flags apply.
 uv run python optimize.py \
     --scenario impact \
+    --design ring_defect \
+    --objective impact_restitution \
+    --initial_impact_velocity -1.0 \
+    --maximize True \
+    --num_steps 50 \
+    --lr 0.1 \
     --scheme inertial \
     --stokes 100.0 \
     --shape_type axisymmetric \
