@@ -2,6 +2,10 @@ import os
 import sys
 from dataclasses import replace
 
+# JAX reads the precision flag at import time; set it before ``import jax`` so
+# ``src.constants`` builds float64 arrays (see docs/design/gotchas.rst).
+os.environ.setdefault("JAX_ENABLE_X64", "True")
+
 # Allow running this file directly from any directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

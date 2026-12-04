@@ -38,6 +38,10 @@ import sys
 import time
 from functools import partial
 
+# JAX reads the precision flag at import time; set it before ``import jax`` so
+# ``src.constants`` builds float64 arrays (see docs/design/gotchas.rst).
+os.environ.setdefault("JAX_ENABLE_X64", "True")
+
 import jax
 import jax.numpy as jnp
 

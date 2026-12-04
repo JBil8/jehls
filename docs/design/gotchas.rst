@@ -20,13 +20,16 @@ Run identity
 Float64
 -------
 
-- The model is float64-only. Every JAX-importing entry point sets
+- The model is float64-only. ``src/__init__.py`` sets
+  ``JAX_ENABLE_X64`` (via ``setdefault``) so importing a solver module directly
+  is already safe; entry points still set
   ``os.environ["JAX_ENABLE_X64"] = "True"`` before ``import jax`` and
   ``jax.config.update("jax_enable_x64", True)`` afterwards. Do both when
   adding a new entry point.
 - ``src/constants.py`` builds ``jnp`` arrays at import time, so the setting
   must be live *before* the first import of any solver module. The docs
-  ``conf.py`` does this for autodoc.
+  ``conf.py`` does this for autodoc; ``tests/test_constants.py`` guards it in
+  a fresh process.
 
 Config objects
 --------------

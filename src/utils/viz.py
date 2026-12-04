@@ -1,6 +1,10 @@
 import os
 import sys
 
+# JAX reads the precision flag at import time; set it before ``import jax`` so
+# ``src.constants`` builds float64 arrays (see docs/design/gotchas.rst).
+os.environ.setdefault("JAX_ENABLE_X64", "True")
+
 import h5py
 import jax
 import matplotlib.colors as mpcolors
