@@ -297,7 +297,9 @@ class SimulationConfig:
         chunk_size: Steps per compiled chunk (static).
         max_iter: Maximum CG iterations per solve (static).
         tolerance: Relative CG tolerance (static).
-        grid_save_interval: Steps between grid snapshots (static).
+        grid_save_interval: Chunks between grid snapshots (static). Snapshots
+            are written at chunk boundaries, so the step stride is
+            ``grid_save_interval * chunk_size``.
         initial_gap: Starting separation before the startup ramp.
         scenario: Scenario name (static), selects the initialization ramp.
         seed: Random seed for fractal roughness (static).
