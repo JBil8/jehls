@@ -1,3 +1,5 @@
+![JEHLS logo](docs/_static/logo.png)
+
 # JEHLS
 
 A 2D-surface (3D geometry) Elastohydrodynamic Lubrication (EHL) solver built

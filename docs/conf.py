@@ -20,7 +20,7 @@ os.environ["JAX_ENABLE_X64"] = "True"
 
 project = "JEHLS"
 author = "Jacopo Bilotto"
-copyright = "2026, EPFL"
+copyright = "2026, EPFL (Ecole Polytechnique Fédérale de Lausanne)"
 version = "0.1.0"
 release = version
 
@@ -56,4 +56,6 @@ myst_heading_anchors = 3
 html_theme = "furo"
 html_title = "JEHLS"
 html_static_path = ["_static"]
+html_logo = "_static/logo.png"
+html_favicon = "_static/favicon.png"
 html_theme_options = {"sidebar_hide_name": False}

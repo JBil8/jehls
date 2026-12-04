@@ -43,3 +43,7 @@ scratch/
 docs/_build/
 # Keep documentation figures despite the global *.png ignore above.
 !docs/**/*.png
+
+# Branding: GitLab reads logo.png at the repo root as the project avatar, so it
+# must survive the global *.png rule above.
+!/logo.png
