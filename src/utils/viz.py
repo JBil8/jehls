@@ -165,7 +165,7 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     if mode != "adhesion" and mode != "leidenfrost":
         axs2[0].set_xlim([-L / 2, L / 2])
         axs2[1].set_xlim([-L / 2, L / 2])
-        axs2[0].set_ylim([0, 0.1])
+        axs2[0].set_ylim([0, 0.5])
     else:
         axs2[0].set_ylim([0, 1.0])
 
@@ -270,21 +270,35 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
         im3, ax=axs3[2], fraction=0.046, pad=0.04, label="Flow Intensity ($|q|$)"
     )
 
-    # add sparse quivers to show flow direction
-    # skip = 100  # Adjust this value to control the density of arrows
-    # X_sub, Y_sub = np.meshgrid(x_sub, x_sub)
-    # qx_sub = qx[sl, sl]
-    # qy_sub = qy[sl, sl]
-    # q_mag = np.sqrt(qx_sub[::skip, ::skip] ** 2 + qy_sub[::skip, ::skip] ** 2)
-    # axs3[2].quiver(
-    #     X_sub[::skip, ::skip],
-    #     Y_sub[::skip, ::skip],
-    #     qx_sub[::skip, ::skip] / q_mag,
-    #     qy_sub[::skip, ::skip] / q_mag,
-    #     color="white",
-    #     scale=50,
-    #     width=0.002,
-    # )
+    # Sparse quivers showing flow DIRECTION only (unit vectors), ~n_arrows**2
+    # arrows regardless of N. Positions use indexing="ij" because the fields
+    # are axis0=x (see grid_coords); the default "xy" meshgrid would transpose
+    # the arrows relative to the imshow field.
+    n_arrows = min(10, x_sub.size)
+    ii = np.unique(np.linspace(0, x_sub.size - 1, n_arrows, dtype=int))
+    X_arrow, Y_arrow = np.meshgrid(x_sub[ii], x_sub[ii], indexing="ij")
+    qx_arrow = qx[sl, sl][np.ix_(ii, ii)]
+    qy_arrow = qy[sl, sl][np.ix_(ii, ii)]
+    q_arrow = np.hypot(qx_arrow, qy_arrow)
+    q_arrow_safe = np.maximum(q_arrow, 1e-12)
+    # Arrow length ~60% of the inter-arrow spacing, in data units, so the
+    # arrows stay readable at any N/L while still encoding pure direction.
+    spacing = float(x_sub[ii[1]] - x_sub[ii[0]]) if ii.size > 1 else float(dx)
+    axs3[2].quiver(
+        X_arrow,
+        Y_arrow,
+        qx_arrow / q_arrow_safe,
+        qy_arrow / q_arrow_safe,
+        angles="xy",
+        scale_units="xy",
+        scale=1.0 / (0.6 * spacing),
+        pivot="mid",
+        color="cyan",
+        width=0.004,
+        headwidth=3.5,
+        headlength=4.0,
+        zorder=3,
+    )
 
     axs3[1].tick_params(labelleft=False)
     axs3[2].tick_params(labelleft=False)

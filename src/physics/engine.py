@@ -1,3 +1,15 @@
+"""Chunked time-stepping loop.
+
+:func:`make_chunk_step` returns the ``lax.scan`` body jitted by ``main.py``:
+it evaluates the sliding geometry at the end-of-step shift, solves the
+coupled pressure system for the step, applies the kinematic update and stacks
+the per-step diagnostics into :class:`~src.state.ChunkHistory`.
+
+Step-invariant arrays (``X``, ``Y``, ``k_fft``, the dense elastic matrix)
+stay runtime arguments so they are passed by reference instead of being baked
+into the compiled program as constants.
+"""
+
 import jax
 import jax.numpy as jnp
 
@@ -20,7 +32,21 @@ def compute_scheme_velocity(
     phys_cfg: PhysicsConfig,
     solver_v: float | jax.Array | None = None,
 ) -> float | jax.Array:
-    """Velocity update per scheme; LOAD_CONTROL and INERTIAL take solver_v."""
+    """Velocity update per integration scheme.
+
+    Args:
+        scheme: Integration scheme.
+        phys_cfg: Physics configuration (used by the prescribed scheme).
+        solver_v: Velocity returned by the pressure solve; required by the
+            load-control and inertial schemes.
+
+    Returns:
+        The velocity for the next step.
+
+    Raises:
+        ValueError: If ``solver_v`` is missing for a scheme that needs it, or
+            the scheme is unknown.
+    """
     if scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
         if solver_v is None:
             raise ValueError(
@@ -41,11 +67,24 @@ def make_chunk_step(
 ):
     """Factory for the jitted chunk loop.
 
-    The returned callable takes the domain arrays (X, Y, static_shape, k_fft)
-    and the step-invariant dense_elastic_matrix preconditioner as runtime
-    arguments so they are passed by reference instead of being baked into
-    the compiled program as constants, which would double-store them on
-    device and inflate host-side lowering.
+    Returns a callable ``scan_fn(state, X, Y, static_shape, k_fft,
+    dense_elastic_matrix)`` that runs ``sim_cfg.chunk_size`` steps and returns
+    ``(state, history)``.
+
+    The domain arrays and the step-invariant dense elastic matrix are runtime
+    arguments so they are passed by reference instead of being baked into the
+    compiled program as constants, which would double-store them on device
+    and inflate host-side lowering.
+
+    Args:
+        pattern_cfg: Pattern configuration for the sliding/Eulerian topography.
+        phys_cfg: Physics configuration.
+        grid_cfg: Grid configuration.
+        sim_cfg: Simulation configuration (chunk length, time step, solver
+            tolerances, diagnostics flags).
+
+    Returns:
+        The chunk-scan callable.
     """
 
     # Per-solve regime dispatch threshold (traced float: changing it does

@@ -1,3 +1,13 @@
+"""Frozen dataclass configuration and the enums that select behaviour.
+
+Every config class is registered as a JAX pytree: fields listed as static
+become ``aux_data`` (array shapes, enum choices) while the rest are dynamic
+children, so a traced config can flow through jitted code. The CLI is
+generated from these dataclass fields (see :mod:`src.utils.cli`), and
+``__post_init__`` validates field-level invariants unless the value is a
+tracer.
+"""
+
 from dataclasses import dataclass
 from enum import Enum
 
@@ -34,12 +44,30 @@ def pytree_config(static_fields: tuple[str, ...]):
 
 
 class IntegrationScheme(Enum):
+    """Time-integration scheme for the rigid-body degree of freedom.
+
+    Attributes:
+        INERTIAL: Second-order rigid-body dynamics with an implicit velocity
+            update (two pressure lanes, superposed).
+        LOAD_CONTROL: Quasi-static velocity chosen to match ``target_load``.
+        PRESCRIBED_KINEMATICS: Velocity prescribed by ``prescribed_v``.
+    """
+
     INERTIAL = "inertial"
     LOAD_CONTROL = "load_control"
     PRESCRIBED_KINEMATICS = "prescribed"
 
 
 class ShapeType(Enum):
+    """Rigid base-shape family.
+
+    Attributes:
+        FLAT: Plane.
+        AXISYMMETRIC: Paraboloid-like axisymmetric indenter.
+        ELLIPSOID: Ellipsoidal indenter with ``aspect_ratio``.
+        LOBE: Lobed indenter with ``n_lobs`` and ``A_lobs``.
+    """
+
     FLAT = "flat"
     AXISYMMETRIC = "axisymmetric"
     ELLIPSOID = "ellipsoid"
@@ -47,6 +75,21 @@ class ShapeType(Enum):
 
 
 class PatternType(Enum):
+    """Surface-topography pattern family.
+
+    Sliding patterns are evaluated in the slider frame; ``GAUSSIAN_DEFECT``
+    and ``ZERNIKE_SLIDER`` are Eulerian and do not move with ``x_shift``.
+
+    Attributes:
+        NONE: No pattern.
+        GAUSSIAN_DEFECT: Stationary Gaussian bump.
+        WAVY_RIDGE: Sinusoidal ridges that slide with the surface.
+        CHEVRON: Angled chevron ridges.
+        RING_DEFECT: Circular ridge.
+        SPIRAL: Spiral ridges.
+        ZERNIKE_SLIDER: Twelve-mode Zernike slider topography.
+    """
+
     NONE = "none"
     GAUSSIAN_DEFECT = "gaussian_defect"
     WAVY_RIDGE = "wavy_ridge"
@@ -59,6 +102,14 @@ class PatternType(Enum):
 @pytree_config(static_fields=("N",))
 @dataclass(frozen=True, eq=False)
 class GridConfig:
+    """Spatial discretisation.
+
+    Attributes:
+        N: Cells per side; must be a positive even integer. Static (aux_data),
+            so changing it recompiles the solver.
+        L: Physical domain side length.
+    """
+
     N: int = 128
     L: float = 3.0
 
@@ -79,6 +130,18 @@ class GridConfig:
 @pytree_config(static_fields=("scheme",))
 @dataclass(frozen=True, eq=False)
 class PhysicsConfig:
+    """Dimensionless physical parameters and the integration scheme.
+
+    Attributes:
+        scheme: Integration scheme (static, so it recompiles when changed).
+        stokes: Stokes number.
+        mass: Dimensionless rigid-body mass (inertial scheme).
+        target_load: Target normal load. ``2*pi/3`` is the Hertzian value.
+        beta_sliding: Sliding speed (tribology, steady sliding and impact).
+        thermal_factor: Thermal source strength (leidenfrost).
+        prescribed_v: Prescribed velocity (prescribed scheme).
+    """
+
     scheme: IntegrationScheme = IntegrationScheme.INERTIAL
     stokes: float = 100.0
     mass: float = 1.0  # for inertial scheme, need to adjust for others
@@ -104,6 +167,18 @@ class PhysicsConfig:
 @pytree_config(static_fields=("shape_type", "n_lobs", "add_roughness"))
 @dataclass(frozen=True, eq=False)
 class ShapeConfig:
+    """Rigid base-shape and roughness parameters.
+
+    Attributes:
+        n: Indenter exponent (axisymmetric family).
+        shape_type: Base-shape family (static).
+        aspect_ratio: Ellipsoid aspect ratio.
+        n_lobs: Number of lobes (static).
+        A_lobs: Lobe amplitude.
+        add_roughness: Enable fractal roughness (static).
+        roughness_amp: Roughness amplitude (RMS scale).
+    """
+
     n: float = 2.0
     shape_type: ShapeType = ShapeType.AXISYMMETRIC
     aspect_ratio: float = 1.0
@@ -130,6 +205,25 @@ class ShapeConfig:
 @pytree_config(static_fields=("pattern_enable", "pattern_type"))
 @dataclass(frozen=True, eq=False)
 class PatternConfig:
+    """Surface-pattern (topography) parameters.
+
+    Attributes:
+        pattern_enable: Enable the pattern (static).
+        pattern_type: Pattern family (static).
+        pattern_amp: Pattern amplitude.
+        pattern_width: Feature width scale.
+        wavelength: Ridge wavelength.
+        start_x: Pattern origin along X.
+        phase_shift: Ridge phase offset.
+        angle: Chevron angle.
+        n_spiral: Number of spiral arms.
+        ring_radius: Ring-defect radius.
+        zernike_radius: Zernike window radius; keep below ``L/2``.
+        zernike_max_amp: Pointwise cap of the Zernike excursion.
+        zernike_coeffs: Twelve mode coefficients. The pytree treedef pins the
+            length, so changing the mode count recompiles.
+    """
+
     pattern_enable: bool = False
     pattern_type: PatternType = PatternType.NONE
     pattern_amp: float = 0.05
@@ -193,6 +287,27 @@ class PatternConfig:
 )
 @dataclass(frozen=True, eq=False)
 class SimulationConfig:
+    """Time-stepping, solver and output controls.
+
+    Attributes:
+        dt: Time step (static).
+        NT_ini: Number of startup ramp steps.
+        NT_total: Total number of simulated steps; must be divisible by
+            ``chunk_size``.
+        chunk_size: Steps per compiled chunk (static).
+        max_iter: Maximum CG iterations per solve (static).
+        tolerance: Relative CG tolerance (static).
+        grid_save_interval: Steps between grid snapshots (static).
+        initial_gap: Starting separation before the startup ramp.
+        scenario: Scenario name (static), selects the initialization ramp.
+        seed: Random seed for fractal roughness (static).
+        use_cavitation: Enable the half-Sommerfeld clamp (static). Not
+            compatible with load-control or inertial schemes.
+        count_iterations: Record CG iteration counters (static, forward-only).
+        batch_solves: Vmap the two CG lanes (static, performance-only).
+        haar_margin: Depth multiplier for the per-level Haar dispatch.
+    """
+
     dt: float = 1e-2
     NT_ini: int = 100
     NT_total: int = 1000

@@ -1,3 +1,12 @@
+"""CLI construction and run-directory identity.
+
+The argument parser is generated from the config dataclasses, so every
+dataclass field becomes a flag automatically. This module also owns the
+content-addressed run-directory hash: only a curated subset of
+result-affecting fields enters it, so adding a parameter never moves the
+output directory of an existing run.
+"""
+
 import argparse
 import hashlib
 import json
@@ -38,9 +47,17 @@ PATTERN_HASH_DEPS = {
 
 
 def generate_context_aware_hash(args) -> str:
-    """
-    Builds a hash using a dependency map to prevent future parameters
-    from polluting legacy hashes.
+    """Build the content-addressed run identity.
+
+    Hashes a curated subset of result-affecting CLI values. The dependency
+    map is deliberately explicit rather than derived from the dataclasses so
+    that adding a new field never relocates existing runs.
+
+    Args:
+        args: Parsed CLI namespace.
+
+    Returns:
+        The first 8 hex characters of the MD5 over the canonical JSON form.
     """
     hash_dict = {
         "N": args.N,
@@ -103,7 +120,12 @@ def generate_context_aware_hash(args) -> str:
 
 
 def _add_dataclass_args(parser: argparse.ArgumentParser, config_class):
-    """Dynamically adds arguments to the parser based on a dataclass scheme."""
+    """Add one dataclass's fields as a CLI argument group.
+
+    Args:
+        parser: Parser to extend in place.
+        config_class: Config dataclass whose fields become flags.
+    """
     group = parser.add_argument_group(config_class.__name__)
     existing_args = {act.dest for act in parser._actions}
 
@@ -148,6 +170,12 @@ def _add_dataclass_args(parser: argparse.ArgumentParser, config_class):
 
 
 def get_parser() -> argparse.ArgumentParser:
+    """Build the argparse parser from the config dataclasses.
+
+    Returns:
+        A parser exposing every dataclass field as a flag, plus the
+        non-config options (scenario, output directory, profiling, NaN trap).
+    """
     parser = argparse.ArgumentParser(description="3D EHL Solver")
 
     # Base arguments not tied to dataclasses
@@ -188,7 +216,15 @@ def get_parser() -> argparse.ArgumentParser:
 
 
 def build_config(args, config_class):
-    """Instantiates a dataclass from parsed arguments."""
+    """Instantiate a config dataclass from parsed arguments.
+
+    Args:
+        args: Parsed CLI namespace.
+        config_class: One of the config dataclasses.
+
+    Returns:
+        The constructed frozen config.
+    """
     kwargs = {}
     for f in fields(config_class):
         val = getattr(args, f.name)
@@ -205,11 +241,21 @@ def validate_execution_config(
     pattern_cfg: PatternConfig,
     sim_cfg: SimulationConfig,
 ) -> None:
-    """Cross-field invariants that must hold before a simulation is launched.
+    """Validate cross-field invariants before a simulation is launched.
 
     Field-level checks live in the dataclass ``__post_init__`` methods; these
     are the execution-only constraints (chunking and multigrid strides) that
     would otherwise silently drop steps or mis-shape the hierarchy.
+
+    Args:
+        grid_cfg: Grid configuration (validates the restriction stride).
+        shape_cfg: Accepted for interface symmetry; currently unused.
+        pattern_cfg: Accepted for interface symmetry; currently unused.
+        sim_cfg: Simulation configuration (chunking must tile ``NT_total``).
+
+    Raises:
+        ValueError: If the chunk size does not divide ``NT_total`` or the
+            grid cannot be restricted to the multigrid coarsest size.
     """
     from src.solvers.linear import get_multigrid_levels
 
@@ -230,7 +276,16 @@ def validate_execution_config(
 def validate_optimizer_settings(
     num_steps: int, lr: float, warmup_chunks: int | None = None
 ) -> None:
-    """Validates resolved inverse-design optimizer settings."""
+    """Validate resolved inverse-design optimizer settings.
+
+    Args:
+        num_steps: Number of optimizer steps.
+        lr: Learning rate.
+        warmup_chunks: Optional number of warm-up chunks.
+
+    Raises:
+        ValueError: If any setting is out of range.
+    """
     if num_steps <= 0:
         raise ValueError(f"num_steps must be positive, got {num_steps}")
     if lr <= 0:
@@ -240,12 +295,21 @@ def validate_optimizer_settings(
 
 
 def config_from_attrs(attrs, config_class, prefix: str):
-    """Reconstructs a config dataclass from flat HDF5 attributes.
+    """Reconstruct a config dataclass from flat HDF5 attributes.
 
     Counterpart of ``StateRecorder``'s generic ``asdict`` write loop, so the
     read path cannot drift from the dataclass definition. Missing keys fall
     back to dataclass defaults (legacy files, newly added fields); unknown
     keys are ignored (removed config fields).
+
+    Args:
+        attrs: HDF5 attribute mapping.
+        config_class: Config dataclass to rebuild.
+        prefix: Attribute prefix (``grid``, ``phys``, ``shape``, ``pattern``,
+            ``sim``).
+
+    Returns:
+        The reconstructed frozen config.
     """
     kwargs = {}
     for f in fields(config_class):
@@ -272,11 +336,22 @@ def config_from_attrs(attrs, config_class, prefix: str):
 
 
 def setup_run_env(args, *, require_fresh: bool = False) -> str:
-    """Builds a unique hierarchical output directory using a config hash.
+    """Build the unique hierarchical output directory for a run.
 
-    ``require_fresh`` is used by simulation entry points: an existing run is
-    never truncated silently. Readers (visualization/analysis) keep the
-    default and simply resolve the existing directory.
+    The directory is ``{base_dir}/{scenario}/run_{hash}``, where the hash is
+    the content-addressed run identity.
+
+    Args:
+        args: Parsed CLI namespace.
+        require_fresh: Refuse to reuse a directory that already contains
+            ``data.h5`` or ``config.txt`` (simulation entry points). Readers
+            keep the default and simply resolve the existing directory.
+
+    Returns:
+        The run directory path (created if missing).
+
+    Raises:
+        SystemExit: If ``require_fresh`` is set and the run already exists.
     """
 
     # Short content-addressed identifier for the run directory
@@ -304,7 +379,15 @@ def setup_run_env(args, *, require_fresh: bool = False) -> str:
 
 
 def save_run_config(run_dir: str, args) -> str:
-    """Writes every effective CLI/config value for this run to config.txt."""
+    """Write every effective CLI/config value for this run to ``config.txt``.
+
+    Args:
+        run_dir: Run directory.
+        args: Parsed CLI namespace.
+
+    Returns:
+        Path of the written file.
+    """
     path = os.path.join(run_dir, "config.txt")
     with open(path, "w") as fh:
         for key in sorted(vars(args)):

@@ -1,3 +1,10 @@
+"""Simulation entry point: CLI -> setup -> initialization -> chunked loop.
+
+Compiles the jitted chunk step once, streams results to ``data.h5`` and stops
+early on NaN or on inertial rebound. Run ``python main.py --help`` for the
+full CLI, which is generated from the config dataclasses.
+"""
+
 import os
 
 # Force JAX to use 64-bit precision at the environment level before it loads
@@ -36,6 +43,7 @@ jax.config.update("jax_enable_x64", True)
 
 
 def main():
+    """Run one simulation from the command line."""
     print(f"Running on Device: {jax.devices()}")
 
     # ----------------- CONFIGURATION -----------------

@@ -1,3 +1,12 @@
+"""Differentiable loss wrapper around the full simulation.
+
+:func:`create_loss_function` builds an end-to-end objective: bounded design
+parameters -> config injection -> initialization -> chunked time stepping ->
+metric reduction. The whole unrolled trajectory is differentiated with
+reverse-mode AD, relying on ``jax.checkpoint`` and the implicit-difference
+rule of the stock CG solve.
+"""
+
 import jax
 
 from optimization.bounds import get_bounded_params
@@ -22,6 +31,27 @@ def create_loss_function(
     injection_fn,
     objective_fns,
 ):
+    """Build the end-to-end differentiable loss.
+
+    Args:
+        X: Meshgrid X coordinates.
+        Y: Meshgrid Y coordinates.
+        static_shape: Static topography, shape ``(N, N)``.
+        k_fft: Elastic FFT kernel on the fine grid.
+        base_phys_cfg: Physics configuration before design injection.
+        base_grid_cfg: Grid configuration before design injection.
+        base_sim_cfg: Simulation configuration before design injection.
+        base_pattern_cfg: Pattern configuration before design injection.
+        base_shape_cfg: Shape configuration before design injection.
+        bounds_dict: Parameter bounds for the design variables.
+        injection_fn: Callable mapping bounded parameters and the base
+            configs to the five effective configs.
+        objective_fns: ``(init_metric, update_metric, finalize_metric)``
+            triple reducing the per-step history to a scalar objective.
+
+    Returns:
+        ``loss_fn(raw_vars) -> (loss, full_history)``.
+    """
     init_metric, update_metric, finalize_metric = objective_fns
 
     def loss_fn(raw_vars):

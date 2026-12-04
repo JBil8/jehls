@@ -9,6 +9,21 @@ geometric-multigrid-preconditioned conjugate gradient.
 The formulation follows the dimensionless EHL model of Liu et al. (2022); all
 variables are dimensionless unless stated otherwise.
 
+## Documentation
+
+Narrative docs and the API reference live in `docs/` and are built with
+Sphinx (furo theme, autodoc from the Google-style docstrings). Build them
+locally with:
+
+```bash
+uv sync --group docs
+uv run sphinx-build -W -b html docs docs/_build/html
+```
+
+CI builds the docs on every merge request and publishes them to GitLab Pages
+from the default branch (the URL is listed under Deploy → Pages in the
+project settings). Start reading at `docs/index.md`.
+
 ## Requirements
 
 - Linux x86_64, Python 3.12.

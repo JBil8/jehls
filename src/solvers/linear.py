@@ -1,3 +1,19 @@
+"""Matrix-free pressure solver with geometric-multigrid preconditioning.
+
+The semi-implicit Reynolds+Boussinesq system is solved by conjugate gradients
+with a geometric multigrid V-cycle preconditioner. Each V-cycle level runs
+either the legacy ``K_00``-diagonal weighted-Jacobi smoother or the Haar
+detail-split smoother, dispatched per level by :func:`haar_level_pred`; the
+coarsest level is an exact dense Cholesky solve of the elastic plus fluid
+operator.
+
+Load-control and inertial schemes split the pressure into a base (``p0``) and
+a unit-squeeze (``pV``) lane and superpose them analytically, which avoids a
+third solve per time step. The solver is preconditioner-side only: changing
+the smoother or the dispatch threshold does not change the converged
+solution.
+"""
+
 import math
 from functools import partial
 
@@ -33,9 +49,23 @@ def compute_fluid_diagonal_from_faces(
     dx: float,
     stokes: float,
 ) -> jnp.ndarray:
-    """Exact diagonal of -dt * stokes * div(h^3 grad(p)) from precomputed faces.
-    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles
-    the face weight.
+    """Exact diagonal of the fluid operator from precomputed face terms.
+
+    Computes the diagonal of ``-dt * stokes * div(h^3 grad(p))``. At boundary
+    faces the Dirichlet ghost gives ``(p_i - p_ghost)/dx = 2*p_i/dx``, which
+    doubles the face weight.
+
+    Args:
+        h3_E: East face conductivity.
+        h3_W: West face conductivity.
+        h3_N: North face conductivity.
+        h3_S: South face conductivity.
+        dt: Time step.
+        dx: Grid spacing.
+        stokes: Stokes number.
+
+    Returns:
+        The diagonal as an ``(N, N)`` array.
     """
     c = dt * stokes / (dx**2)
 
@@ -51,7 +81,7 @@ def compute_fluid_diagonal_from_faces(
 def compute_fluid_diagonal_from_h(
     h: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
-    """Exact fluid-operator diagonal from the cell-centered gap h."""
+    """Exact fluid-operator diagonal from the cell-centred gap ``h``."""
     h3_E, h3_W, h3_N, h3_S = compute_face_conductivities_from_h(h)
     return compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
 
@@ -60,9 +90,20 @@ def compute_fluid_diagonal_from_h(
 def compute_fluid_diagonal(
     h3: jnp.ndarray, dt: float, dx: float, stokes: float
 ) -> jnp.ndarray:
-    """Exact diagonal of -dt * stokes * div(h^3 grad(p)) with p_ghost = -p_interior.
-    At boundary faces, (p_interior - p_ghost)/dx = 2*p_interior/dx doubles
-    the face weight.
+    """Exact fluid-operator diagonal from ``h^3``.
+
+    Uses ``p_ghost = -p_interior``, so boundary faces see twice the interior
+    weight. Callers already holding face conductivities should use
+    :func:`compute_fluid_diagonal_from_faces` to avoid the ``cbrt`` round trip.
+
+    Args:
+        h3: Cell-centred gap cubed.
+        dt: Time step.
+        dx: Grid spacing.
+        stokes: Stokes number.
+
+    Returns:
+        The diagonal as an ``(N, N)`` array.
     """
     h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
     return compute_fluid_diagonal_from_faces(h3_E, h3_W, h3_N, h3_S, dt, dx, stokes)
@@ -70,17 +111,17 @@ def compute_fluid_diagonal(
 
 @jax.jit
 def restrict_residual(r: jnp.ndarray) -> jnp.ndarray:
-    """4-to-1 arithmetic averaging for the residual."""
+    """4-to-1 arithmetic averaging restriction of a residual."""
     N, M = r.shape
     return r.reshape(N // 2, 2, M // 2, 2).mean(axis=(1, 3))
 
 
 @jax.jit
 def prolongate_correction(e_coarse: jnp.ndarray) -> jnp.ndarray:
-    """
-    Piecewise constant prolongation.
-    This is the exact geometric adjoint to the 2x2 block-averaging restriction,
-    ensuring the multigrid operator remains perfectly symmetric.
+    """Piecewise-constant prolongation of a coarse correction.
+
+    This is the exact geometric adjoint of the 2x2 block-averaging
+    restriction, which keeps the multigrid operator symmetric.
     """
     # Duplicate each coarse cell into its 4 constituent fine cells
     return jnp.repeat(jnp.repeat(e_coarse, 2, axis=0), 2, axis=1)
@@ -98,39 +139,57 @@ def jacobi_smooth(
     haar: bool = False,
     e_block: jnp.ndarray | None = None,
 ) -> jnp.ndarray:
-    """Stationary weighted Jacobi smoother using diagonal elasticity (K_00)
-    and the exact fluid operator.
+    """Stationary weighted Jacobi smoother on the diagonal preconditioner.
 
-    The padded, extrapolated gap ``h_pad`` is loop-invariant and built once
-    per call; each sweep computes the harmonic face conductivities,
-    gradients and divergence as one fused elementwise chain reading ``h_pad``
-    and ``e``. Memory-traffic-equivalent to the baseline smoother on GPU --
-    materializing precomputed face arrays here would defeat kernel fusion.
+    The smoother uses the diagonal elasticity ``K_00`` and the exact fluid
+    operator diagonal. The padded, extrapolated gap ``h_pad`` is
+    loop-invariant and built once per call; each sweep computes the harmonic
+    face conductivities, gradients and divergence as one fused elementwise
+    chain reading ``h_pad`` and ``e``. This is memory-traffic-equivalent to
+    the baseline smoother on GPU -- materializing precomputed face arrays
+    here would defeat kernel fusion.
 
-    ``haar=True`` activates the Haar detail-split variant (D-orthogonal
-    detail smoother, theta = 0): the elastic term acts only on the 2x2-block
-    detail (a block-mean pressure has non-zero net force and a long-range
-    1/r deflection field, so its elastic response is NOT local and belongs
-    on the coarser level), and the step is scaled by the per-block
+    With ``haar=True`` the Haar detail-split variant is used (D-orthogonal
+    detail smoother, ``theta = 0``). The elastic term then acts only on the
+    2x2-block detail: a block-mean pressure has non-zero net force and a
+    long-range ``1/r`` deflection field, so its elastic response is not local
+    and belongs on the coarser level. The step is scaled by the per-block
     D-orthogonal detail inverse
 
         W g = D^-1 ( g - P ( R(D^-1 g) / R(D^-1) ) ),
 
-    where D^-1 is hoisted per call. Properties (exact for any gap profile):
-    R(W g) = 0 -- updates never touch the 2x2 block means, so the coarse
-    correction e_fine passed via ``e_block`` survives every sweep; W P = 0;
-    D W = I - P w^T is symmetric PSD and D^(1/2) W D^(1/2) is a per-block
-    orthogonal projector (eigenvalues {0, 1, 1, 1}), hence
-    0 <= W <= D^-1 and lambda(W L~) <= lambda(D^-1 L~) <= 2 unconditionally.
+    where ``D^-1`` is hoisted per call. The following hold exactly for any
+    gap profile:
+
+    - ``R(W g) = 0``: updates never touch the 2x2 block means, so the coarse
+      correction ``e_fine`` passed via ``e_block`` survives every sweep.
+    - ``W P = 0``.
+    - ``D W = I - P w^T`` is symmetric PSD and ``D^(1/2) W D^(1/2)`` is a
+      per-block orthogonal projector (eigenvalues ``{0, 1, 1, 1}``), hence
+      ``0 <= W <= D^-1`` and ``lambda(W L~) <= lambda(D^-1 L~) <= 2``
+      unconditionally.
+
     ``K_00`` is then the Haar detail stiffness ``boussinesq_detail_k(dx)``
-    (self-influence minus edge-neighbor influence), not the plain
+    (self-influence minus edge-neighbour influence), not the plain
     self-influence.
 
-    ``e_block`` is the loop-invariant 2x2 block mean of ``e`` (R(W g) = 0
-    preserves it across sweeps): None in pre-smoothing (e starts at 0, so
-    the block mean is identically zero and the elastic term uses e_val
-    directly), ``e_fine`` in post-smoothing (the block mean is e_fine, so
-    the elastic term uses e_val - e_fine).
+    Args:
+        e: Current error iterate, shape ``(N, N)``.
+        r: Residual to smooth, shape ``(N, N)``.
+        h: Cell-centred gap on this level.
+        dt: Time step.
+        dx: Grid spacing on this level.
+        stokes: Stokes number.
+        K_00: Elastic diagonal weight (see above).
+        omegas: Sweep weights, applied in order.
+        haar: Enable the Haar detail-split variant.
+        e_block: Loop-invariant 2x2 block mean of ``e``. ``None`` during
+            pre-smoothing (``e`` starts at zero, so the block mean is
+            identically zero); ``e_fine`` during post-smoothing, where the
+            elastic term uses ``e_val - e_fine``.
+
+    Returns:
+        The smoothed error iterate, shape ``(N, N)``.
     """
     h_pad = jnp.pad(h, 1, mode="constant")
     h_pad = h_pad.at[0, 1:-1].set(jnp.maximum(2.0 * h[0, :] - h[1, :], 0.5 * h[0, :]))
@@ -197,7 +256,21 @@ def jacobi_smooth(
 
 
 def get_multigrid_levels(grid_cfg: GridConfig) -> int:
-    """Maintains a V-cycle depth of ~5 levels, hard-capped at Nc=128 to prevent OOM."""
+    """Number of multigrid levels for the V-cycle.
+
+    Targets a coarsest grid of roughly ``N / 32`` cells, clamped to
+    ``[32, 128]`` to bound the dense Cholesky cost. The floor also keeps the
+    smallest supported grids at a single level.
+
+    Args:
+        grid_cfg: Grid configuration.
+
+    Returns:
+        The number of levels, including the fine grid.
+
+    Raises:
+        ValueError: If ``N`` is not divisible by the restriction stride.
+    """
     # Attempt to keep the coarse grid at N / 32
     ideal_coarse_N = grid_cfg.N // 32
 
@@ -225,16 +298,31 @@ def haar_level_pred(
     margin: float = 2.0,
     r_contact: float = 0.32,
 ) -> jnp.ndarray:
-    """Per-level regime predicate: True when the elasticity-dominated
-    footprint on level l (h_l < margin * h*_l) exceeds a disk of radius
-    ``r_contact`` (order-1 in contact units, hence independent of the domain
-    size L). Because h*_l ~ dx_l = 2^l * dx, coarser levels automatically
-    transition to Haar earlier during approach while fine levels stay in
-    fast SRJ mode during late rebound peel-off -- the per-level generalization
-    of the former top-level dispatch (level-0 evaluation == the old
-    ``haar_auto_pred``). ``margin`` scales the cell-level depth threshold.
-    Caveat: h* ~ dx, so the measured patch area shrinks under grid refinement
-    at fixed physics (inherent to the cell-based h*)."""
+    """Per-level elasticity-regime predicate for smoother dispatch.
+
+    Returns ``True`` when the elasticity-dominated footprint
+    (``h_l < margin * h*_l``) on level ``l`` covers more than a disk of radius
+    ``r_contact``. Because ``h*_l`` scales with ``dx_l = 2^l * dx``, coarser
+    levels trip the criterion earlier during approach while fine levels stay
+    in the cheap SRJ mode during rebound peel-off. Evaluating this at level 0
+    reproduces the former top-level dispatch exactly.
+
+    Args:
+        h_l: Gap on level ``l``.
+        dx_l: Grid spacing on level ``l``.
+        dt: Time step.
+        stokes: Stokes number.
+        margin: Depth multiplier on the cell-level stiffness scale ``h*_l``.
+        r_contact: Minimum elasticity-dominated radius, in contact units
+            (order one, so the threshold is independent of the domain size).
+
+    Returns:
+        A scalar boolean.
+
+    Note:
+        ``h* ~ dx``, so the measured patch area shrinks under grid refinement
+        at fixed physics -- inherent to the cell-based stiffness balance.
+    """
     h_star_l = jnp.cbrt(boussinesq_cell_k0(dx_l) * (dx_l**2) / (dt * stokes))
     elastic_area_l = jnp.sum(h_l < margin * h_star_l) * (dx_l**2)
     return elastic_area_l > jnp.pi * (r_contact**2)
@@ -249,14 +337,22 @@ DENSE_PROBE_BATCH = 1024
 def build_dense_elastic_matrix(
     k_fft_coarsest: jnp.ndarray, n_coarsest: int
 ) -> jnp.ndarray:
-    """Exact dense elastic operator on the coarsest grid (vmap-over-identity).
+    """Exact dense elastic operator on the coarsest grid.
 
     The identity is probed in column batches of ``DENSE_PROBE_BATCH`` so only
-    one batch of (2n, 2n)-padded FFT intermediates is live at a time; a full
-    vmap over all n^2 columns materializes ~4 of them concurrently
-    (~35 GB transient at n_coarsest=128). Small grids fit in one batch and
-    keep the single-shot vmap. Per-column arithmetic is identical, so the
-    built matrix matches the full-vmap result up to FFT round-off.
+    one batch of ``(2n, 2n)``-padded FFT intermediates is live at a time; a
+    full vmap over all ``n^2`` columns would materialize about four of them
+    concurrently (a ~35 GB transient at ``n_coarsest=128``). Small grids fit
+    in one batch and keep the single-shot vmap. Per-column arithmetic is
+    identical, so the built matrix matches the full-vmap result up to FFT
+    round-off.
+
+    Args:
+        k_fft_coarsest: Elastic FFT kernel on the coarsest grid.
+        n_coarsest: Side length of the coarsest grid.
+
+    Returns:
+        The dense elastic matrix, shape ``(n_coarsest**2, n_coarsest**2)``.
     """
 
     def apply_elastic_flat(p_flat):
@@ -273,8 +369,20 @@ def build_dense_elastic_matrix(
 def build_dense_fluid_matrix(
     h3: jnp.ndarray, dx: float, dt: float, stokes: float
 ) -> jnp.ndarray:
-    """Dense operator -dt*stokes*div(h^3 grad p) matching
-    reynolds_divergence exactly."""
+    """Dense fluid operator ``-dt * stokes * div(h^3 grad p)``.
+
+    Matches :func:`src.physics.lubrication.reynolds_divergence` exactly,
+    including the doubled boundary weights implied by ``p_ghost = -p``.
+
+    Args:
+        h3: Cell-centred gap cubed.
+        dx: Grid spacing.
+        dt: Time step.
+        stokes: Stokes number.
+
+    Returns:
+        The dense operator, shape ``(n**2, n**2)``.
+    """
     n = h3.shape[0]
     h3_E, h3_W, h3_N, h3_S = compute_face_conductivities(h3)
     c = dt * stokes / (dx**2)
@@ -308,38 +416,54 @@ def v_cycle(
     k_el_hierarchy: tuple | None = None,
     k00_hierarchy: tuple | None = None,
 ) -> jnp.ndarray:
-    """Geometric-MG V-cycle with per-level regime dispatch between the legacy
-    K_00-diagonal smoother and the Haar detail-split smoother.
+    """Geometric-multigrid V-cycle with per-level smoother dispatch.
 
-    Each intermediate level l (above the Cholesky base grid) carries its own
-    dispatch flag ``haar_hierarchy[l]`` and stiffness pair ``K_haar_l =
-    k_el_hierarchy[l]`` / ``K_legacy_l = k00_hierarchy[l]``:
+    Each intermediate level ``l`` (above the Cholesky base grid) carries its
+    own dispatch flag ``haar_hierarchy[l]`` and stiffness pair
+    ``K_haar_l = k_el_hierarchy[l]`` / ``K_legacy_l = k00_hierarchy[l]``:
 
     - legacy levels smooth with the SRJ-scheduled weighted Jacobi on the
       exact elastic diagonal ``K_00(dx_l) = boussinesq_cell_k0(dx_l)``;
-    - Haar levels smooth with the D-orthogonal detail inverse W (see
-      ``jacobi_smooth``) and the detail stiffness
-      ``boussinesq_detail_k(dx_l) ~ 0.504*dx_l``: the intermediate operator's
-      elastic term acts only on the 2x2-block detail (a block-mean pressure
-      has non-zero net force and a long-range 1/r deflection field, so its
-      elastic response is NOT local and belongs on the coarser level), which
-      produces exact zero-block-mean updates. Smooth (block-mean) error
-      components are therefore never touched at that level -- 100% of the
-      smooth residual passes down the V-cycle to the exact coarse solve.
-      Detail sweeps use OMEGAS_CHEB_M3 (product-polynomial damping over the
-      detail band, bounded by lambda <= 2 unconditionally).
+    - Haar levels smooth with the D-orthogonal detail inverse ``W`` (see
+      :func:`jacobi_smooth`) and the detail stiffness
+      ``boussinesq_detail_k(dx_l) ~ 0.504 * dx_l``. The intermediate
+      operator's elastic term acts only on the 2x2-block detail, so smooth
+      (block-mean) error components are never touched at that level and the
+      whole smooth residual passes down to the exact coarse solve. Detail
+      sweeps use ``OMEGAS_CHEB_M3``, a product-polynomial damping over the
+      detail band bounded by ``lambda <= 2`` unconditionally.
 
     Mixed hierarchies are structurally sound: the Haar post-smoother's
     ``e_block = e_fine`` invariant holds for any upstream coarse correction
-    (prolongation is piecewise constant and R(e_pre) = 0 from the Haar
+    (prolongation is piecewise constant and ``R(e_pre) = 0`` from the Haar
     pre-smooth), and each level's pre/post pair is self-adjoint within its
-    mode, so the composite M^-1 stays symmetric PSD for any flag assignment.
-    Since h*_l ~ dx_l, coarse levels trip the Haar criterion earlier than
-    fine levels -- the point of the per-level dispatch: intermediate grids
-    are elasticity-dominated while the fine grid still profits from the
-    cheap SRJ smoother.
+    mode, so the composite ``M^-1`` stays symmetric PSD for any flag
+    assignment. Since ``h*_l ~ dx_l``, coarse levels trip the Haar criterion
+    earlier than fine levels -- the point of the per-level dispatch:
+    intermediate grids are elasticity-dominated while the fine grid still
+    profits from the cheap SRJ smoother.
 
-    Preconditioner-side only: solutions are unchanged.
+    This is preconditioner-side only: the converged solution is unchanged.
+
+    Args:
+        r: Residual on the current level.
+        h_hierarchy: Gap arrays by level (index ``l`` is level ``l``).
+        A_cho_mat: Cholesky factor of the coarsest dense operator.
+        dt: Time step.
+        dx_fine: Fine-grid spacing; level spacings are ``dx_fine * 2**l``.
+        stokes: Stokes number.
+        level: Current level (recursion depth).
+        max_levels: Total number of levels.
+        haar_hierarchy: Per-level dispatch flags, one per intermediate level.
+        k_el_hierarchy: Per-level Haar detail stiffness.
+        k00_hierarchy: Per-level legacy ``K_00`` stiffness.
+
+    Returns:
+        The coarse-grid correction prolongated to the current level.
+
+    Raises:
+        ValueError: If the per-level dispatch arrays are missing on an
+            intermediate level.
     """
 
     if level == max_levels - 1:
@@ -481,6 +605,62 @@ def solve_pressure(
     r_contact: float = 0.32,
     delta_s: jnp.ndarray | None = None,
 ):
+    """Solve the coupled pressure system for one time step.
+
+    Assembles the semi-implicit operator ``A = elastic + fluid`` evaluated at
+    the current gap, solves it with preconditioned conjugate gradients, and
+    returns the pressure together with the velocity implied by the selected
+    integration scheme.
+
+    For ``LOAD_CONTROL`` and ``INERTIAL`` the solve runs in two lanes sharing
+    one operator and one preconditioner: ``p0`` (base, evaluated at
+    ``V = 0``) and ``pV`` (unit squeeze, RHS ``-dt``). The scheme then picks
+    ``V`` either to match ``target_load`` or from the implicit rigid-body
+    update, and the final pressure is the exact superposition
+    ``p = p0 + V * pV`` -- no third solve is required. Both lanes warm-start
+    from the previous step (``p_sq`` stores ``pV``; ``p0`` is recovered as
+    ``p - V * pV``). ``PRESCRIBED_KINEMATICS`` solves the single system at
+    the given ``v_guess``.
+
+    Args:
+        p_guess: Previous-step total pressure (CG warm start).
+        w_old: Previous-step elastic deformation.
+        h_old: Previous-step gap used by the fluid operator.
+        h_eval: Gap whose conductivity is used for the explicit step.
+        v_guess: Previous-step velocity.
+        k_fft: Elastic FFT kernel on the fine grid.
+        dt: Time step.
+        dx: Fine-grid spacing.
+        stokes: Stokes number.
+        target_load: Target load for the load-control and inertial schemes.
+        cfg: Physics configuration; also carries the integration scheme.
+        grid_cfg: Grid configuration. Static, so changing it recompiles.
+        tol: Relative CG tolerance.
+        maxiter: Maximum CG iterations per lane.
+        use_cavitation: Apply the half-Sommerfeld clamp. Incompatible with
+            the pressure splitting of ``LOAD_CONTROL`` and ``INERTIAL``.
+        dense_elastic_matrix: Step-invariant coarsest elastic operator. Built
+            here when omitted; production callers hoist it out of the loop.
+        pV_guess: Previous-step squeeze-mode pressure (CG warm start).
+        count_iterations: Use the diagnostic CG that records iteration
+            counts. Forward-only: it has no implicit-diff VJP.
+        batch_solves: Vmap the two lanes onto one batched CG loop. Identical
+            arithmetic, but both branches of the per-level dispatch are
+            evaluated, so it is off by default.
+        haar_margin: Depth multiplier for the per-level Haar dispatch.
+        r_contact: Radius threshold for the per-level Haar dispatch.
+        delta_s: Exact rigid-topography increment within the step. Enters the
+            ``p0`` lane only; ``None`` for shift-independent geometries.
+
+    Returns:
+        A tuple ``(p_new, v_new, final_residual, p_sq_out, n_iters,
+        converged)``. ``n_iters`` is ``(n_iter_p0, n_iter_pV)`` and
+        ``converged`` is a 0/1 flag; both are ``-1`` when
+        ``count_iterations`` is off.
+
+    Raises:
+        ValueError: If cavitation is requested with a split-pressure scheme.
+    """
 
     if (
         cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL)

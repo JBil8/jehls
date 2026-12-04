@@ -38,3 +38,8 @@ AGENTS.md
 
 # scratch (harness caches)
 scratch/
+
+# Documentation
+docs/_build/
+# Keep documentation figures despite the global *.png ignore above.
+!docs/**/*.png

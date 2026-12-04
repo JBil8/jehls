@@ -1,3 +1,13 @@
+"""Direct-to-disk HDF5 recording and run provenance.
+
+:class:`StateRecorder` streams scalars and grid snapshots from the chunked
+simulation loop into ``data.h5`` without keeping the full history in device
+memory. Scalars are buffered in host memory and flushed every
+``SCALAR_FLUSH_EVERY`` chunks; grid snapshots are written immediately as
+single-chunk appends. Every file carries the config dataclasses plus
+reproducibility metadata (git SHA, lockfile hash, JAX/NumPy versions).
+"""
+
 import hashlib
 import os
 import subprocess
@@ -24,7 +34,14 @@ SCALAR_FLUSH_EVERY = 20
 
 
 def _git_state() -> tuple[str, bool]:
-    """Best-effort (commit SHA, dirty) for the current checkout."""
+    """Best-effort ``(commit SHA, dirty)`` for the current checkout.
+
+    Returns an empty SHA and ``False`` when git is unavailable, so provenance
+    never fails a run.
+
+    Returns:
+        A ``(sha, dirty)`` tuple.
+    """
     root = Path(__file__).resolve().parents[2]
     try:
         sha = subprocess.run(
@@ -47,6 +64,7 @@ def _git_state() -> tuple[str, bool]:
 
 
 def _uv_lock_sha256() -> str:
+    """SHA-256 of ``uv.lock``, or an empty string when it cannot be read."""
     lock = Path(__file__).resolve().parents[2] / "uv.lock"
     try:
         return hashlib.sha256(lock.read_bytes()).hexdigest()
@@ -55,6 +73,7 @@ def _uv_lock_sha256() -> str:
 
 
 def _provenance_attrs() -> dict:
+    """Reproducibility metadata stored as HDF5 file attributes."""
     sha, dirty = _git_state()
     try:
         device_kind = jax.devices()[0].device_kind
@@ -94,7 +113,11 @@ SCALAR_KEYS = [
 
 
 def redirect_output(run_dir: str) -> None:
-    """Redirects stdout and stderr to run.out / run.err inside the run directory."""
+    """Redirect stdout and stderr to ``run.out`` / ``run.err``.
+
+    Args:
+        run_dir: Run directory that receives the two files.
+    """
     out_fd = os.open(
         os.path.join(run_dir, "run.out"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     )
@@ -106,6 +129,13 @@ def redirect_output(run_dir: str) -> None:
 
 
 class StateRecorder:
+    """Stream simulation output to ``data.h5`` incrementally.
+
+    Attributes:
+        filename: Path of the HDF5 file being written.
+        grid_cfg: Grid configuration recorded as file attributes.
+    """
+
     def __init__(
         self,
         filename: str,
@@ -175,8 +205,14 @@ class StateRecorder:
             )
 
     def record_scalars(self, history: ChunkHistory):
-        """Buffers one chunk of per-step diagnostics in host memory; the
-        buffer is written to HDF5 every SCALAR_FLUSH_EVERY chunks."""
+        """Buffer one chunk of per-step diagnostics in host memory.
+
+        The buffer is written to HDF5 once it holds ``SCALAR_FLUSH_EVERY``
+        chunks.
+
+        Args:
+            history: Per-step diagnostics returned by the chunk loop.
+        """
         data_map = {
             "time": np.asarray(history.t),
             "D": np.asarray(history.D),
@@ -200,9 +236,11 @@ class StateRecorder:
             self._write_scalars()
 
     def _write_scalars(self):
-        """Writes all buffered scalar chunks to HDF5 in one open/resize/flush
-        transaction. Scalar rows stay append-ordered (chunk order), so snapshot
-        alignment via the time dataset is unaffected by the buffering."""
+        """Flush all buffered scalar chunks in one HDF5 transaction.
+
+        Scalar rows stay append-ordered (chunk order), so snapshot alignment
+        via the ``time`` dataset is unaffected by the buffering.
+        """
         chunk_len = sum(len(chunk) for chunk in self._scalar_buffer["time"])
         if chunk_len == 0:
             return
@@ -224,6 +262,14 @@ class StateRecorder:
         self._write_scalars()
 
     def record_grids(self, p_snap, h_snap):
+        """Append one ``(p, h)`` snapshot pair to the HDF5 file.
+
+        Each snapshot is a single-chunk write of shape ``(1, N, N)``.
+
+        Args:
+            p_snap: Pressure field, shape ``(N, N)``.
+            h_snap: Gap field, shape ``(N, N)``.
+        """
         p_snap = np.asarray(p_snap)
         h_snap = np.asarray(h_snap)
 
