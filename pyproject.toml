@@ -47,7 +47,12 @@ docs = [
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B"]
+select = ["E", "F", "I", "B", "C901", "ERA"]
+
+[tool.ruff.lint.mccabe]
+# Keep the flat-but-long validators (e.g. SimulationConfig.__post_init__) and
+# benchmark drivers in check while still catching genuinely tangled functions.
+max-complexity = 12
 
 [tool.ruff.format]
 quote-style = "double"
@@ -55,8 +60,8 @@ indent-style = "space"
 
 
 [tool.pyright]
-include = ["src"] # core package only; optimization/benchmarks join later
-ignore = ["src/utils/viz.py", "src/utils/render.py"] # viz layer: h5py/pyvista stub gaps; join later
+include = ["src", "optimization", "main.py", "optimize.py", "config.py"]
+ignore = ["src/utils/viz.py", "src/utils/render.py", "src/utils/animate.py"]
 typeCheckingMode = "basic"
 pythonVersion = "3.12"
 venvPath = "."

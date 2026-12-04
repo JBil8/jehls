@@ -165,7 +165,6 @@ def plot_simulation_results(h5_file: str, save_dir: str, mode: str, args) -> Non
     axs2[1].set_ylabel("Fluid Pressure ($p$)")
     axs2[2].set_ylabel("Elastic Deformation ($w$)")
 
-    # axs2[0].set_xlim([-1.5, 1.5])
     if mode != "adhesion" and mode != "leidenfrost":
         axs2[0].set_xlim([-L / 2, L / 2])
         axs2[1].set_xlim([-L / 2, L / 2])

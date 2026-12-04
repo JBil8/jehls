@@ -1,5 +1,7 @@
 import os
 import time
+import typing
+from collections.abc import Mapping
 
 import jax
 import jax.numpy as jnp
@@ -50,7 +52,11 @@ def run_single_seed_optimization(loss_fn, bounds, num_steps, lr, extra_params=No
             jax.block_until_ready(opt_vars)
             t1 = time.time()
 
-            phys_params = get_bounded_params(opt_vars, bounds)
+            # flax's Params is a FrozenDict whose leaves pyright types as
+            # ArrayTree; the optimizer state here is a flat name -> scalar map.
+            phys_params = get_bounded_params(
+                typing.cast(Mapping[str, jnp.ndarray], opt_vars), bounds
+            )
 
             # Flatten (num_chunks, chunk_size) into a single time dimension
             # (NT_total). Resolved by name through the ChunkHistory field order

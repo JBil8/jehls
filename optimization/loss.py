@@ -79,7 +79,10 @@ def create_loss_function(
             t_init=time_ini[-1],
         )
 
-        state = state.replace(x_shift=x_shift_ini[-1])
+        # .replace is injected dynamically by flax.struct (invisible to pyright)
+        state = state.replace(  # pyright: ignore[reportAttributeAccessIssue]
+            x_shift=x_shift_ini[-1]
+        )
 
         # Step-invariant preconditioner data, built once per loss evaluation
         dense_elastic_matrix = build_coarsest_preconditioner(grid_cfg)
