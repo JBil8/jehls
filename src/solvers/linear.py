@@ -334,6 +334,39 @@ def haar_level_pred(
 DENSE_PROBE_BATCH = 1024
 
 
+def build_coarsest_preconditioner(
+    grid_cfg: GridConfig,
+    multigrid_levels: int | None = None,
+    dx: float | None = None,
+) -> jnp.ndarray:
+    """Build the step-invariant coarsest elastic matrix.
+
+    This is the dense elastic operator used as the exact coarse solve of the
+    V-cycle. It depends only on the grid (and on the number of levels), so the
+    simulation, the initialization phase and the inverse-design loss all build
+    it once instead of repeating the level arithmetic.
+
+    Args:
+        grid_cfg: Grid configuration.
+        multigrid_levels: Total number of levels. Resolved from ``grid_cfg``
+            when omitted.
+        dx: Fine-grid spacing. Defaults to ``grid_cfg.dx``; the explicit
+            argument exists for callers that solve on a rescaled grid.
+
+    Returns:
+        The dense elastic matrix, shape ``(n_coarsest**2, n_coarsest**2)``.
+    """
+    if multigrid_levels is None:
+        multigrid_levels = get_multigrid_levels(grid_cfg)
+    if dx is None:
+        dx = grid_cfg.dx
+
+    stride = 2 ** (multigrid_levels - 1)
+    n_coarsest = grid_cfg.N // stride
+    k_fft_coarsest = precompute_elastic_kernels(n_coarsest, dx * stride)
+    return build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
+
+
 def build_dense_elastic_matrix(
     k_fft_coarsest: jnp.ndarray, n_coarsest: int
 ) -> jnp.ndarray:
@@ -570,6 +603,287 @@ def v_cycle(
     return jax.lax.cond(haar_l, post_haar, post_legacy, (e, e_fine, r))
 
 
+def _cg_solve(
+    A_op,
+    b: jnp.ndarray,
+    x0: jnp.ndarray,
+    tol: float,
+    maxiter: int,
+    M_op,
+    count_iterations: bool,
+):
+    """Run one preconditioned CG solve and normalise its diagnostics.
+
+    Args:
+        A_op: Matrix-free operator callable.
+        b: Right-hand side.
+        x0: Initial guess.
+        tol: Relative tolerance.
+        maxiter: Iteration cap.
+        M_op: Preconditioner callable.
+        count_iterations: Use the diagnostic CG that also reports the
+            iteration count and convergence flag. Forward-only.
+
+    Returns:
+        ``(x, n_iters, converged)``, with ``-1`` sentinels when
+        ``count_iterations`` is off.
+    """
+    if count_iterations:
+        # cg_diagnostic replicates stock cg's arithmetic exactly (plus an
+        # iteration counter) but lacks the implicit-diff VJP, so it must only
+        # be enabled for forward/benchmark runs
+        x, info = cg_diagnostic(A_op, b, x0=x0, tol=tol, maxiter=maxiter, M=M_op)
+        return x, info["iterations"], info["converged"]
+    x, _ = cg(A_op, b, x0=x0, tol=tol, maxiter=maxiter, M=M_op)
+    return x, jnp.asarray(-1.0), jnp.asarray(-1.0)
+
+
+def _make_preconditioner(
+    h_eval: jnp.ndarray,
+    dt: float,
+    dx: float,
+    stokes: float,
+    max_levels: int,
+    dense_elastic_matrix: jnp.ndarray,
+    haar_margin: float,
+    r_contact: float,
+):
+    """Assemble the per-step V-cycle preconditioner closure.
+
+    Builds the conductivity/gap hierarchy, the exact dense coarse operator
+    (elastic plus fluid) and the per-level Haar dispatch, then closes them into
+    the matrix-free ``M_op`` that CG applies. The gap changes every step, so
+    this runs once per solve; only the elastic coarse part is hoisted out of
+    the time loop by the caller.
+
+    Args:
+        h_eval: Gap whose conductivity is used for the explicit step.
+        dt: Time step.
+        dx: Fine-grid spacing.
+        stokes: Stokes number.
+        max_levels: Total number of multigrid levels.
+        dense_elastic_matrix: Step-invariant coarsest elastic operator.
+        haar_margin: Depth multiplier for the per-level Haar dispatch.
+        r_contact: Radius threshold for the per-level Haar dispatch.
+
+    Returns:
+        The preconditioner callable ``M_op(x)``.
+    """
+    # Per-step data: the conductivity hierarchy must reflect the updated guess.
+    # The gap hierarchy (h per level) feeds the fused fluid operator in both
+    # the matvec and the smoother; no face conductivities are materialized on
+    # the per-iteration path (they would defeat GPU kernel fusion).
+    h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
+    h_hierarchy = (h_eval,) + tuple(
+        jnp.cbrt(jnp.maximum(h3_l, 0.0)) for h3_l in h3_hierarchy[1:]
+    )
+    h3_coarsest = h3_hierarchy[-1]
+    dx_coarsest = dx * (2 ** (max_levels - 1))
+
+    dense_fluid_matrix = build_dense_fluid_matrix(h3_coarsest, dx_coarsest, dt, stokes)
+    A_dense = dense_elastic_matrix + dense_fluid_matrix
+
+    # Pre-factorize the matrix and discard the dynamic boolean
+    A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
+
+    k_el_hierarchy = tuple(
+        boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels - 1)
+    )
+    k00_hierarchy = tuple(
+        boussinesq_cell_k0(dx * (2**lvl)) for lvl in range(max_levels - 1)
+    )
+    haar_hierarchy = tuple(
+        haar_level_pred(
+            h_hierarchy[lvl], dx * (2**lvl), dt, stokes, haar_margin, r_contact
+        )
+        for lvl in range(max_levels - 1)
+    )
+
+    def M_op(x):
+        return v_cycle(
+            x,
+            h_hierarchy,
+            A_cho_mat,
+            dt,
+            dx,
+            stokes,
+            level=0,
+            max_levels=max_levels,
+            haar_hierarchy=haar_hierarchy,
+            k_el_hierarchy=k_el_hierarchy,
+            k00_hierarchy=k00_hierarchy,
+        )
+
+    return M_op
+
+
+def _relative_residual(b: jnp.ndarray, A_op, p_new: jnp.ndarray) -> jnp.ndarray:
+    """Relative residual ``||b - A p|| / (||b|| + 1e-15)`` of a solved step."""
+    residual_vec = b - A_op(p_new)
+    return jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
+
+
+def _solve_split_lanes(
+    A_op,
+    M_op,
+    cfg: PhysicsConfig,
+    w_old: jnp.ndarray,
+    h_old: jnp.ndarray,
+    p_guess: jnp.ndarray,
+    v_guess: float,
+    pV_guess: jnp.ndarray | None,
+    dt: float,
+    dx: float,
+    target_load: float,
+    tol: float,
+    maxiter: int,
+    count_iterations: bool,
+    batch_solves: bool,
+    delta_s: jnp.ndarray | None,
+):
+    """Two-lane ``p0``/``pV`` solve for ``LOAD_CONTROL`` and ``INERTIAL``.
+
+    The lanes share one operator and one preconditioner; the scheme then picks
+    ``V`` and superposes ``p = p0 + V * pV``, so no third solve is needed.
+
+    Args:
+        A_op: Matrix-free operator callable.
+        M_op: Preconditioner callable.
+        cfg: Physics configuration carrying the split scheme and mass.
+        w_old: Previous-step elastic deformation.
+        h_old: Previous-step gap used by the fluid operator.
+        p_guess: Previous-step total pressure (CG warm start).
+        v_guess: Previous-step velocity.
+        pV_guess: Previous-step squeeze-mode pressure (CG warm start).
+        dt: Time step.
+        dx: Fine-grid spacing.
+        target_load: Target load for the selected scheme.
+        tol: Relative CG tolerance.
+        maxiter: Maximum CG iterations per lane.
+        count_iterations: Record CG iteration counts (forward-only).
+        batch_solves: Vmap the two lanes onto one batched CG loop.
+        delta_s: Rigid-topography increment; enters the ``p0`` lane only.
+
+    Returns:
+        ``(p_new, v_new, final_residual, p_sq_out, n_iters, converged)``.
+    """
+    # Warm starts: recover the previous base component from the stored
+    # total (p = p0 + V * pV) so the p0 solve is not polluted by the
+    # squeeze mode; the pV RHS (-dt * 1) is step-invariant, so the
+    # previous pV is a near-optimal guess for the drifted operator
+    if pV_guess is None:
+        p0_x0 = p_guess
+        pV_x0 = jnp.zeros_like(p_guess)
+    else:
+        p0_x0 = p_guess - v_guess * pV_guess
+        pV_x0 = pV_guess
+
+    # b0 and bV are explicit source terms; they evaluate the state at V = 0.
+    # delta_s (exact rigid-topography increment within the step) enters b0
+    # only: the shift schedule is prescribed kinematics, independent of
+    # V^{n+1}, so the unit-squeeze lane bV is untouched.
+    b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
+
+    # bV isolates the unit squeeze mode (-dt * 1)
+    bV = -dt * jnp.ones_like(h_old)
+
+    if batch_solves:
+        # Both lanes share the operator and preconditioner; vmap keeps
+        # per-lane CG semantics (each lane's tolerance is relative to its
+        # own RHS) and preserves stock cg's implicit-diff VJP. The batched
+        # while_loop freezes converged lanes (carry and counter), so
+        # per-lane iteration counts are preserved exactly under
+        # count_iterations and the early-converged lane's solution only
+        # jitters in place within tolerance.
+        def solve_lane(b_i, x0_i):
+            return _cg_solve(A_op, b_i, x0_i, tol, maxiter, M_op, count_iterations)
+
+        sol = jax.vmap(solve_lane)(jnp.stack([b0, bV]), jnp.stack([p0_x0, pV_x0]))
+        p0, pV = sol[0][0], sol[0][1]
+        n_iters = (sol[1][0], sol[1][1])
+        if count_iterations:
+            converged = sol[2][0] & sol[2][1]
+        else:
+            converged = jnp.asarray(-1.0)
+    else:
+        p0, n0, c0 = _cg_solve(A_op, b0, p0_x0, tol, maxiter, M_op, count_iterations)
+        pV, nV, cV = _cg_solve(A_op, bV, pV_x0, tol, maxiter, M_op, count_iterations)
+        n_iters = (n0, nV)
+        if count_iterations:
+            converged = c0 & cV
+        else:
+            converged = jnp.asarray(-1.0)
+
+    load0 = jnp.sum(p0) * (dx * dx)
+    loadV = jnp.sum(pV) * (dx * dx)
+
+    if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
+        v_new = (target_load - load0) / loadV
+    else:  # IntegrationScheme.INERTIAL (Implicit V^{n+1})
+        # cfg.mass corresponds to the dimensionless mass M
+        v_new = (cfg.mass * v_guess + dt * (load0 - target_load)) / (
+            cfg.mass - dt * loadV
+        )
+
+    # Superposition of the exact future pressure field (no 3rd solve needed!)
+    p_new = p0 + v_new * pV
+
+    b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
+    final_residual = _relative_residual(b, A_op, p_new)
+    return p_new, v_new, final_residual, pV, n_iters, converged
+
+
+def _solve_prescribed(
+    A_op,
+    M_op,
+    cfg: PhysicsConfig,
+    w_old: jnp.ndarray,
+    h_old: jnp.ndarray,
+    p_guess: jnp.ndarray,
+    v_guess: float,
+    dt: float,
+    dx: float,
+    tol: float,
+    maxiter: int,
+    count_iterations: bool,
+    delta_s: jnp.ndarray | None,
+):
+    """Single solve at the prescribed velocity (one CG lane).
+
+    Args:
+        A_op: Matrix-free operator callable.
+        M_op: Preconditioner callable.
+        cfg: Physics configuration (source terms and Couette speed).
+        w_old: Previous-step elastic deformation.
+        h_old: Previous-step gap used by the fluid operator.
+        p_guess: Previous-step pressure (CG warm start).
+        v_guess: Prescribed velocity.
+        dt: Time step.
+        dx: Fine-grid spacing.
+        tol: Relative CG tolerance.
+        maxiter: Maximum CG iterations.
+        count_iterations: Record the CG iteration count (forward-only).
+        delta_s: Rigid-topography increment within the step.
+
+    Returns:
+        ``(p_new, v_guess, final_residual, p_sq_out, n_iters, converged)``.
+        ``p_sq_out`` is zero: there is no squeeze-mode lane.
+    """
+    b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
+
+    p_new, n_iters_p, converged_p = _cg_solve(
+        A_op, b, p_guess, tol, maxiter, M_op, count_iterations
+    )
+    n_iters = (n_iters_p, jnp.asarray(-1.0))
+    if count_iterations:
+        converged = converged_p
+    else:
+        converged = jnp.asarray(-1.0)
+
+    final_residual = _relative_residual(b, A_op, p_new)
+    return p_new, v_guess, final_residual, jnp.zeros_like(p_new), n_iters, converged
+
+
 @jax.named_scope("solve_pressure")
 @partial(
     jax.jit,
@@ -673,166 +987,62 @@ def solve_pressure(
         )
 
     max_levels = get_multigrid_levels(grid_cfg)
-    N_coarsest = grid_cfg.N // (2 ** (max_levels - 1))
 
     # Step-invariant preconditioner data: reuse when provided (hoisted out of
     # the time loop by make_chunk_step); otherwise build here.
     if dense_elastic_matrix is None:
-        k_fft_coarsest = precompute_elastic_kernels(
-            N_coarsest, dx * (2 ** (max_levels - 1))
-        )
-        dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, N_coarsest)
-
-    # Per-step data: the conductivity hierarchy must reflect the updated guess.
-    # The gap hierarchy (h per level) feeds the fused fluid operator in both
-    # the matvec and the smoother; no face conductivities are materialized on
-    # the per-iteration path (they would defeat GPU kernel fusion).
-    h3_hierarchy = build_conductivity_hierarchy(h_eval, levels=max_levels)
-    h_hierarchy = (h_eval,) + tuple(
-        jnp.cbrt(jnp.maximum(h3_l, 0.0)) for h3_l in h3_hierarchy[1:]
-    )
-    h3_coarsest = h3_hierarchy[-1]
-    dx_coarsest = dx * (2 ** (max_levels - 1))
-
-    dense_fluid_matrix = build_dense_fluid_matrix(h3_coarsest, dx_coarsest, dt, stokes)
-    A_dense = dense_elastic_matrix + dense_fluid_matrix
-
-    # Pre-factorize the matrix and discard the dynamic boolean
-    A_cho_mat, _ = jax.scipy.linalg.cho_factor(A_dense)
+        dense_elastic_matrix = build_coarsest_preconditioner(grid_cfg, max_levels, dx)
 
     def A_op(p):
         # The diffusion operator relies on the updated conductivity guess
         return apply_linear_operator(p, h_eval, k_fft, dt, dx, stokes)
 
-    k_el_hierarchy = tuple(
-        boussinesq_detail_k(dx * (2**lvl)) for lvl in range(max_levels - 1)
+    M_op = _make_preconditioner(
+        h_eval,
+        dt,
+        dx,
+        stokes,
+        max_levels,
+        dense_elastic_matrix,
+        haar_margin,
+        r_contact,
     )
-    k00_hierarchy = tuple(
-        boussinesq_cell_k0(dx * (2**lvl)) for lvl in range(max_levels - 1)
-    )
-    haar_hierarchy = tuple(
-        haar_level_pred(
-            h_hierarchy[lvl], dx * (2**lvl), dt, stokes, haar_margin, r_contact
-        )
-        for lvl in range(max_levels - 1)
-    )
-
-    def M_op(x):
-        return v_cycle(
-            x,
-            h_hierarchy,
-            A_cho_mat,
-            dt,
-            dx,
-            stokes,
-            level=0,
-            max_levels=max_levels,
-            haar_hierarchy=haar_hierarchy,
-            k_el_hierarchy=k_el_hierarchy,
-            k00_hierarchy=k00_hierarchy,
-        )
 
     if cfg.scheme in (IntegrationScheme.LOAD_CONTROL, IntegrationScheme.INERTIAL):
-        # Warm starts: recover the previous base component from the stored
-        # total (p = p0 + V * pV) so the p0 solve is not polluted by the
-        # squeeze mode; the pV RHS (-dt * 1) is step-invariant, so the
-        # previous pV is a near-optimal guess for the drifted operator
-        if pV_guess is None:
-            p0_x0 = p_guess
-            pV_x0 = jnp.zeros_like(p_guess)
-        else:
-            p0_x0 = p_guess - v_guess * pV_guess
-            pV_x0 = pV_guess
-
-        # b0 and bV are explicit source terms; they evaluate the state at V = 0.
-        # delta_s (exact rigid-topography increment within the step) enters b0
-        # only: the shift schedule is prescribed kinematics, independent of
-        # V^{n+1}, so the unit-squeeze lane bV is untouched.
-        b0 = build_rhs(w_old, 0.0, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
-
-        # bV isolates the unit squeeze mode (-dt * 1)
-        bV = -dt * jnp.ones_like(h_old)
-
-        if batch_solves:
-            # Both lanes share the operator and preconditioner; vmap keeps
-            # per-lane CG semantics (each lane's tolerance is relative to its
-            # own RHS) and preserves stock cg's implicit-diff VJP. The batched
-            # while_loop freezes converged lanes (carry and counter), so
-            # per-lane iteration counts are preserved exactly under
-            # count_iterations and the early-converged lane's solution only
-            # jitters in place within tolerance.
-            def solve_lane(b_i, x0_i):
-                if count_iterations:
-                    x_i, info = cg_diagnostic(
-                        A_op, b_i, x0=x0_i, tol=tol, maxiter=maxiter, M=M_op
-                    )
-                    return x_i, info["iterations"], info["converged"]
-                x_i, _ = cg(A_op, b_i, x0=x0_i, tol=tol, maxiter=maxiter, M=M_op)
-                return x_i, jnp.asarray(-1.0), jnp.asarray(-1.0)
-
-            sol = jax.vmap(solve_lane)(jnp.stack([b0, bV]), jnp.stack([p0_x0, pV_x0]))
-            p0, pV = sol[0][0], sol[0][1]
-            n_iters = (sol[1][0], sol[1][1])
-            if count_iterations:
-                converged = sol[2][0] & sol[2][1]
-            else:
-                converged = jnp.asarray(-1.0)
-        elif count_iterations:
-            # cg_diagnostic replicates stock cg's arithmetic exactly (plus an
-            # iteration counter) but lacks the implicit-diff VJP, so it must
-            # only be enabled for forward/benchmark runs
-            p0, info0 = cg_diagnostic(
-                A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op
-            )
-            pV, infoV = cg_diagnostic(
-                A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op
-            )
-            n_iters = (info0["iterations"], infoV["iterations"])
-            converged = info0["converged"] & infoV["converged"]
-        else:
-            p0, _ = cg(A_op, b0, x0=p0_x0, tol=tol, maxiter=maxiter, M=M_op)
-            pV, _ = cg(A_op, bV, x0=pV_x0, tol=tol, maxiter=maxiter, M=M_op)
-            n_iters = (jnp.asarray(-1.0), jnp.asarray(-1.0))
-            converged = jnp.asarray(-1.0)
-
-        load0 = jnp.sum(p0) * (dx * dx)
-        loadV = jnp.sum(pV) * (dx * dx)
-
-        if cfg.scheme == IntegrationScheme.LOAD_CONTROL:
-            v_new = (target_load - load0) / loadV
-        else:  # IntegrationScheme.INERTIAL (Implicit V^{n+1})
-            # cfg.mass corresponds to the dimensionless mass M
-            v_new = (cfg.mass * v_guess + dt * (load0 - target_load)) / (
-                cfg.mass - dt * loadV
-            )
-
-        # Superposition of the exact future pressure field (no 3rd solve needed!)
-        p_new = p0 + v_new * pV
-
-        b = build_rhs(w_old, v_new, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
-        residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
-        p_sq_out = pV
-
+        p_new, v_new, final_residual, p_sq_out, n_iters, converged = _solve_split_lanes(
+            A_op,
+            M_op,
+            cfg,
+            w_old,
+            h_old,
+            p_guess,
+            v_guess,
+            pV_guess,
+            dt,
+            dx,
+            target_load,
+            tol,
+            maxiter,
+            count_iterations,
+            batch_solves,
+            delta_s,
+        )
     else:
-        # Prescribed kinematics / fixed velocity regime
-        b = build_rhs(w_old, v_guess, dt, h_old=h_old, dx=dx, cfg=cfg, delta_s=delta_s)
-
-        if count_iterations:
-            p_new, info = cg_diagnostic(
-                A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op
-            )
-            n_iters = (info["iterations"], jnp.asarray(-1.0))
-            converged = info["converged"]
-        else:
-            p_new, _ = cg(A_op, b, x0=p_guess, tol=tol, maxiter=maxiter, M=M_op)
-            n_iters = (jnp.asarray(-1.0), jnp.asarray(-1.0))
-            converged = jnp.asarray(-1.0)
-        v_new = v_guess
-
-        residual_vec = b - A_op(p_new)
-        final_residual = jnp.linalg.norm(residual_vec) / (jnp.linalg.norm(b) + 1e-15)
-        p_sq_out = jnp.zeros_like(p_new)
+        p_new, v_new, final_residual, p_sq_out, n_iters, converged = _solve_prescribed(
+            A_op,
+            M_op,
+            cfg,
+            w_old,
+            h_old,
+            p_guess,
+            v_guess,
+            dt,
+            dx,
+            tol,
+            maxiter,
+            count_iterations,
+            delta_s,
+        )
 
     if use_cavitation:
         p_new = jnp.maximum(p_new, 0.0)

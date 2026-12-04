@@ -16,11 +16,7 @@ from src.geometry import (
     generate_base_shape,
 )
 from src.physics.elasticity import compute_deformation, precompute_elastic_kernels
-from src.solvers.linear import (
-    build_dense_elastic_matrix,
-    get_multigrid_levels,
-    solve_pressure,
-)
+from src.solvers.linear import build_coarsest_preconditioner, solve_pressure
 from src.state import SimulationState, create_initial_state
 from src.utils.grid import grid_coords
 
@@ -143,12 +139,7 @@ def run_initialization_phase(
     haar_margin = sim_cfg.haar_margin
 
     if dense_elastic_matrix is None:
-        multigrid_levels = get_multigrid_levels(grid_cfg)
-        n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
-        k_fft_coarsest = precompute_elastic_kernels(
-            n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
-        )
-        dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
+        dense_elastic_matrix = build_coarsest_preconditioner(grid_cfg)
 
     for i in range(sim_cfg.NT_ini):
         # Advance-then-stamp (same convention as the chunk loop): h at step

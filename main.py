@@ -26,10 +26,9 @@ from config import (
     SimulationConfig,
 )
 from src.constants import NUM_PROFILE_SNAPSHOTS
-from src.physics.elasticity import precompute_elastic_kernels
 from src.physics.engine import make_chunk_step
 from src.physics.initialization import run_initialization_phase, setup_domain
-from src.solvers.linear import build_dense_elastic_matrix, get_multigrid_levels
+from src.solvers.linear import build_coarsest_preconditioner
 from src.utils.cli import (
     build_config,
     get_parser,
@@ -62,7 +61,6 @@ def main():
         validate_execution_config(grid_cfg, shape_cfg, pattern_cfg, sim_cfg)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    multigrid_levels = get_multigrid_levels(grid_cfg)
 
     run_dir = setup_run_env(args, require_fresh=True)
     save_run_config(run_dir, args)
@@ -75,11 +73,7 @@ def main():
     del _base_shape  # dead once static_shape exists; frees an (N, N) f64 buffer
 
     # Step-invariant preconditioner data, built once for the whole run
-    n_coarsest = grid_cfg.N // (2 ** (multigrid_levels - 1))
-    k_fft_coarsest = precompute_elastic_kernels(
-        n_coarsest, grid_cfg.dx * (2 ** (multigrid_levels - 1))
-    )
-    dense_elastic_matrix = build_dense_elastic_matrix(k_fft_coarsest, n_coarsest)
+    dense_elastic_matrix = build_coarsest_preconditioner(grid_cfg)
 
     # Initialize the direct-to-disk recorder
     recorder = StateRecorder(

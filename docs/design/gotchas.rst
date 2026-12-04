@@ -45,6 +45,10 @@ Chunk loop and memory
   ``dense_elastic_matrix`` as **runtime arguments**. Closing over them bakes
   the arrays into the compiled program: at ``N=16384`` that double-stores
   ~11 GB and inflates host-side lowering until the job hits a cgroup limit.
+- Build the step-invariant coarsest elastic matrix with
+  :func:`src.solvers.linear.build_coarsest_preconditioner` instead of
+  repeating the level arithmetic; the simulation, the initialization phase,
+  the inverse-design loss and ``solve_pressure``'s fallback all share it.
 - A ``cgroup OOM`` in ``run.err`` with no Python traceback is host RAM
   (lowering), not VRAM.
 
