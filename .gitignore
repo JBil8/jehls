@@ -20,6 +20,11 @@ personal_notes/
 # Analysis/plotting scripts live in a separate private repository
 scripts/
 
+# Optional PyVista 3D rendering layer (off-screen images/movies); kept out of
+# the solver package.
+src/utils/render.py
+src/utils/animate.py
+
 # logs
 logs/
 mlruns/
