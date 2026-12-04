@@ -3,13 +3,19 @@
 ## Checks
 
 ```bash
-uv run pre-commit install   # lint + formatting + repository hygiene
+git config core.hooksPath .githooks   # one-time per clone: enable the commit hook
 uv run ruff check .
 uv run ruff format --check .
 uv run pyright
 uv run pytest               # fast suite; slow FP64 FFT tests are excluded
 uv run pytest -m slow       # slow float64 FFT tests
 ```
+
+The commit hook lives in the tracked `.githooks/pre-commit` and resolves the
+virtualenv relative to the git root, so moving the repository cannot break it.
+Do not run `pre-commit install`: its stock template writes an absolute
+interpreter path into `.git/hooks`, and it refuses to run while
+`core.hooksPath` is set.
 
 CI runs lint, typecheck and the fast suite on merge requests and on the
 default branch, CPU-only (`.gitlab-ci.yml`, mirroring

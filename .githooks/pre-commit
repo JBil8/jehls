@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Repo-managed pre-commit hook, enabled with:
+#
+#     git config core.hooksPath .githooks
+#
+# Do not run `pre-commit install`: while `core.hooksPath` is set it refuses to
+# run (by design), and its stock template bakes the absolute path of the
+# installing interpreter into `.git/hooks`, which breaks when the repository is
+# moved. This script instead resolves the interpreter from the git top-level.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+ARGS=(
+    hook-impl
+    --config="$ROOT/.pre-commit-config.yaml"
+    --hook-type=pre-commit
+    --hook-dir "$HOOK_DIR"
+    --
+)
+
+# `.venv/bin/python -m pre_commit` rather than the console script: after the
+# repository is moved, a venv's console-script shebangs still point at the old
+# location, while the interpreter resolves its environment relative to itself.
+if [ -x "$ROOT/.venv/bin/python" ]; then
+    exec "$ROOT/.venv/bin/python" -m pre_commit "${ARGS[@]}" "$@"
+elif command -v uv > /dev/null 2>&1; then
+    cd "$ROOT"
+    exec uv run --frozen pre-commit "${ARGS[@]}" "$@"
+elif command -v pre-commit > /dev/null 2>&1; then
+    exec pre-commit "${ARGS[@]}" "$@"
+else
+    echo 'pre-commit not found: run `uv sync` to create .venv, or install pre-commit.' 1>&2
+    exit 1
+fi
