@@ -1,4 +1,4 @@
-# jax-ehl-3d
+# JEHLS
 
 A 2D-surface (3D geometry) elastohydrodynamic lubrication (EHL) solver built
 with JAX and targeted at high-performance computing clusters. It couples the

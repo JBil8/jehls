@@ -25,4 +25,4 @@ export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
 # Override for a different site or scratch layout.
-SCRATCH_DIR="${SCRATCH_DIR:-/scratch/$USER/jax_ehl_3d}"
+SCRATCH_DIR="${SCRATCH_DIR:-/scratch/$USER/jehls}"

@@ -1,4 +1,4 @@
-# CI for jax-ehl-3d: lint + fast test suite on CPU-only runners.
+# CI for JEHLS: lint + fast test suite on CPU-only runners.
 # the cluster; the cuda12 extra is NOT installed here.
 stages:
   - check

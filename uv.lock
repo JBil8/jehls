@@ -999,7 +999,20 @@ with-cuda = [
 ]
 
 [[package]]
-name = "jax-ehl-3d"
+name = "jaxlib"
+version = "0.10.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/38/69/2912ab63036e21c72748019e1d8e09e8a1fc3368b3e83fc27898a1858575/jaxlib-0.10.1-cp312-cp312-manylinux_2_27_x86_64.whl", hash = "sha256:f3cdf5b7f48470ab5455ab79aab746419694ccb6b52651cc2ce5fb27def03588", size = 85828774, upload-time = "2026-05-20T14:53:01.749Z" },
+]
+
+[[package]]
+name = "jehls"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
@@ -1068,19 +1081,6 @@ docs = [
     { name = "sphinx", specifier = ">=9.1.1" },
     { name = "sphinx-argparse", specifier = ">=0.6.1" },
     { name = "sphinx-autodoc-typehints", specifier = ">=3.17.7" },
-]
-
-[[package]]
-name = "jaxlib"
-version = "0.10.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "ml-dtypes" },
-    { name = "numpy" },
-    { name = "scipy" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/69/2912ab63036e21c72748019e1d8e09e8a1fc3368b3e83fc27898a1858575/jaxlib-0.10.1-cp312-cp312-manylinux_2_27_x86_64.whl", hash = "sha256:f3cdf5b7f48470ab5455ab79aab746419694ccb6b52651cc2ce5fb27def03588", size = 85828774, upload-time = "2026-05-20T14:53:01.749Z" },
 ]
 
 [[package]]

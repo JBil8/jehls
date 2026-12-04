@@ -22,7 +22,7 @@ export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
 sweep_dir=$(pwd)
-SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
+SCRATCH_DIR="/scratch/$USER/jehls"
 
 # Peak VRAM of one isolated run: launches the command with a background
 # nvidia-smi logger (100 ms polls) and prints the observed peak MiB, or

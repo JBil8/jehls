@@ -1,4 +1,4 @@
-# jax-ehl-3d
+# JEHLS
 
 A 2D-surface (3D geometry) Elastohydrodynamic Lubrication (EHL) solver built
 with JAX and targeted at high-performance computing clusters. It couples the
@@ -38,8 +38,8 @@ truth for reproducible runs.
 ## Installation
 
 ```bash
-git clone https://gitlab.epfl.ch/bilotto/jax_ehl_3d.git
-cd jax_ehl_3d
+git clone https://gitlab.epfl.ch/bilotto/jehls.git
+cd jehls
 uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
 ```

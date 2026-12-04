@@ -14,8 +14,8 @@ truth for reproducible runs.
 ## Environment
 
 ```bash
-git clone https://gitlab.epfl.ch/bilotto/jax_ehl_3d.git
-cd jax_ehl_3d
+git clone https://gitlab.epfl.ch/bilotto/jehls.git
+cd jehls
 uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
 ```

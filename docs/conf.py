@@ -1,4 +1,4 @@
-"""Sphinx configuration for the jax-ehl-3d documentation.
+"""Sphinx configuration for the JEHLS documentation.
 
 The whole project is imported from the repository root: there is no build
 backend and no installed package, so ``sys.path`` points at the checkout.
@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JAX_PLATFORM_NAME", "cpu")
 os.environ["JAX_ENABLE_X64"] = "True"
 
-project = "jax-ehl-3d"
+project = "JEHLS"
 author = "Jacopo Bilotto"
 copyright = "2026, EPFL"
 version = "0.1.0"
@@ -54,6 +54,6 @@ myst_enable_extensions = ["colon_fence", "deflist", "dollarmath", "tasklist"]
 myst_heading_anchors = 3
 
 html_theme = "furo"
-html_title = "jax-ehl-3d"
+html_title = "JEHLS"
 html_static_path = ["_static"]
 html_theme_options = {"sidebar_hide_name": False}

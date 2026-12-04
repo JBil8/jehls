@@ -36,7 +36,7 @@ export PYTHONUNBUFFERED=1
 # This will complete instantly because you already ran it on the login node.
 #uv sync
 
-SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
+SCRATCH_DIR="/scratch/$USER/jehls"
 
 # Execute Simulation
 uv run python main.py \

@@ -1,5 +1,5 @@
 [project]
-name = "jax-ehl-3d"
+name = "jehls"
 version = "0.1.0"
 description = "JAX-based 2D elastohydrodynamic lubrication solver for HPC clusters"
 readme = "README.md"

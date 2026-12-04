@@ -27,7 +27,7 @@ export NCCL_IB_DISABLE=1
 export JAX_ENABLE_X64="True"
 export PYTHONUNBUFFERED=1
 
-SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
+SCRATCH_DIR="/scratch/$USER/jehls"
 
 # Logarithmically spaced array spanning 5 orders of magnitude
 LAMBDA_LF_VALUES=(0.00001 0.0001 0.001 0.01 0.1 1.0)

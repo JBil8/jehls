@@ -33,7 +33,7 @@ export JAX_ENABLE_X64="True"
 # Forces Python to stream print statements to the .out file immediately.
 export PYTHONUNBUFFERED=1
 
-SCRATCH_DIR="/scratch/$USER/jax_ehl_3d"
+SCRATCH_DIR="/scratch/$USER/jehls"
 
 # Define physical target times
 T_INI=0.1
