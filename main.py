@@ -58,7 +58,7 @@ def main():
         shape_cfg = build_config(args, ShapeConfig)
         pattern_cfg = build_config(args, PatternConfig)
         sim_cfg = build_config(args, SimulationConfig)
-        validate_execution_config(grid_cfg, shape_cfg, pattern_cfg, sim_cfg)
+        validate_execution_config(grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 

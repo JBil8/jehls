@@ -208,7 +208,7 @@ def run_inverse_design(
     pattern_cfg = build_config(args, PatternConfig)
     sim_cfg = build_config(args, SimulationConfig)
 
-    validate_execution_config(grid_cfg, shape_cfg, pattern_cfg, sim_cfg)
+    validate_execution_config(grid_cfg, phys_cfg, shape_cfg, pattern_cfg, sim_cfg)
     validate_optimizer_settings(num_steps, lr, args.warmup_chunks)
 
     if sim_cfg.count_iterations:

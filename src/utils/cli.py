@@ -17,6 +17,7 @@ from enum import Enum
 
 from config import (
     GridConfig,
+    IntegrationScheme,
     PatternConfig,
     PhysicsConfig,
     ShapeConfig,
@@ -237,6 +238,7 @@ def build_config(args, config_class):
 
 def validate_execution_config(
     grid_cfg: GridConfig,
+    phys_cfg: PhysicsConfig,
     shape_cfg: ShapeConfig,
     pattern_cfg: PatternConfig,
     sim_cfg: SimulationConfig,
@@ -244,22 +246,35 @@ def validate_execution_config(
     """Validate cross-field invariants before a simulation is launched.
 
     Field-level checks live in the dataclass ``__post_init__`` methods; these
-    are the execution-only constraints (chunking and multigrid strides) that
-    would otherwise silently drop steps or mis-shape the hierarchy.
+    are the execution-only constraints (chunking, multigrid strides and
+    scheme/feature compatibility) that would otherwise fail only after the
+    expensive per-run setup.
 
     Args:
         grid_cfg: Grid configuration (validates the restriction stride).
+        phys_cfg: Physics configuration (validates scheme compatibility).
         shape_cfg: Accepted for interface symmetry; currently unused.
         pattern_cfg: Accepted for interface symmetry; currently unused.
         sim_cfg: Simulation configuration (chunking must tile ``NT_total``).
 
     Raises:
-        ValueError: If the chunk size does not divide ``NT_total`` or the
-            grid cannot be restricted to the multigrid coarsest size.
+        ValueError: If the chunk size does not divide ``NT_total``, the grid
+            cannot be restricted to the multigrid coarsest size, or the
+            cavitation clamp is combined with a split-pressure scheme.
     """
     from src.solvers.linear import get_multigrid_levels
 
     get_multigrid_levels(grid_cfg)  # validates the restriction stride
+
+    if sim_cfg.use_cavitation and phys_cfg.scheme in (
+        IntegrationScheme.LOAD_CONTROL,
+        IntegrationScheme.INERTIAL,
+    ):
+        raise ValueError(
+            "Fatal: Cavitation (half-Sommerfeld) is mathematically incompatible "
+            "with the algebraic pressure splitting used in LOAD_CONTROL "
+            "and INERTIAL schemes."
+        )
 
     if sim_cfg.chunk_size > sim_cfg.NT_total:
         raise ValueError(
