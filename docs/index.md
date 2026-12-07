@@ -6,8 +6,8 @@ Reynolds equation with elastic deformation through FFT-based Boussinesq
 integrals and solves the semi-implicit system matrix-free with a
 geometric-multigrid-preconditioned conjugate gradient.
 
-The formulation follows the dimensionless EHL model of Liu et al. (2022); all
-variables are dimensionless unless stated otherwise.
+The formulation follows the dimensionless EHL model of Bilotto et al. (2026);
+all variables are dimensionless unless stated otherwise.
 
 ```{toctree}
 :maxdepth: 2
@@ -66,11 +66,13 @@ development
 ## At a glance
 
 | Entry point | Purpose |
-|---|---|
+| --- | --- |
 | `main.py` | Forward simulation: CLI → initialization → chunked loop → `data.h5` |
 | `optimize.py` | Inverse design: gradients through the full simulation via MLflow |
 | `src/utils/viz.py` | Resolve a run directory from hashed arguments and plot it |
 
 ## Citation
 
-If you use this software, cite the metadata in `CITATION.cff`.
+If you use this software, cite the metadata in `CITATION.cff`. Some simulation
+data behind the manuscript is archived at
+[doi:10.5281/zenodo.24936005](https://doi.org/10.5281/zenodo.24936005).

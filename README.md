@@ -8,12 +8,13 @@ Reynolds equation with elastic deformation through FFT-based Boussinesq
 integrals and solves the semi-implicit system matrix-free with a
 geometric-multigrid-preconditioned conjugate gradient.
 
-The formulation follows the dimensionless EHL model of Liu et al. (2022); all
-variables are dimensionless unless stated otherwise.
+The formulation follows the dimensionless EHL model of Bilotto et al. (2026),
+*A matrix-free differentiable framework for soft elastohydrodynamic
+lubrication*; all variables are dimensionless unless stated otherwise.
 
 ## Documentation
 
-Narrative docs and the API reference live in `docs/` and are built with
+Docs and the API reference live in `docs/` and are built with
 Sphinx (furo theme, autodoc from the Google-style docstrings). Build them
 locally with:
 
@@ -142,7 +143,7 @@ not include those values.
 ## Scenarios and schemes
 
 | Scenario | Purpose |
-|---|---|
+| --- | --- |
 | `impact` | Normal/oblique approach, rebound and restitution |
 | `tribology` | Load-controlled sliding contact with optional topography |
 | `leidenfrost` | Thermal/levitation variant |
@@ -175,6 +176,17 @@ are exposed by the CLI.
 - The git commit, dirty state and lockfile hash are stored in every `data.h5`.
 - Bitwise reproducibility across different hardware/driver stacks is not
   guaranteed; pin the JAX/XLA version and GPU type when exact agreement matters.
+
+## Data and citation
+
+Some simulation data behind the manuscript is archived at
+[doi:10.5281/zenodo.24936005](https://doi.org/10.5281/zenodo.24936005). The
+record ships `manifest.csv`, which lists every file with its checksum, the
+physical and numerical parameters of the corresponding run, and the command
+line that regenerates it.
+
+If you use this software, please cite the manuscript and the metadata in
+`CITATION.cff`.
 
 ## Development
 
