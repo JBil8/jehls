@@ -29,8 +29,7 @@ default branch, CPU-only (`.gitlab-ci.yml`, mirroring
   `Raises:`).
 - The API pages use an explicit module list rather than a recursive scan,
   because `src/utils/viz.py` pulls in plotting libraries and is not part of the
-  solver. The optional PyVista rendering layer (`src/utils/render.py`,
-  `src/utils/animate.py`) is not tracked in this repository.
+  solver.
 
 Build locally with:
 

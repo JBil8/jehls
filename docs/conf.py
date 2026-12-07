@@ -19,7 +19,7 @@ os.environ.setdefault("JAX_PLATFORM_NAME", "cpu")
 os.environ["JAX_ENABLE_X64"] = "True"
 
 project = "JEHLS"
-author = "Jacopo Bilotto"
+author = "Jacopo Bilotto, Joaquin Garcia-Suarez"
 copyright = "2026, EPFL (Ecole Polytechnique Fédérale de Lausanne)"
 version = "0.1.0"
 release = version

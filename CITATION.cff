@@ -1,8 +1,17 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
-title: "JEHLS: a JAX-based 2D elastohydrodynamic lubrication solver"
-type: software
+title: "A matrix-free differentiable framework for soft elastohydrodynamic lubrication"
+type: paper
 authors:
   - family-names: Bilotto
     given-names: Jacopo
+    orcid: 'https://orcid.org/0009-0009-6302-9111'
+  - family-names: Garcia-Suarez
+    given-names: Joaquin
+    orcid: 'https://orcid.org/0000-0001-8830-4348'
+  - family-names: Molinari
+    given-names: Jean-François
+    orcid: 'https://orcid.org/0000-0002-1728-1844'
 version: 0.1.0
+repository-code: 'https://gitlab.epfl.ch/bilotto/jehls.git'
+license: AGPL-3.0-or-later

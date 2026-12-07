@@ -67,22 +67,22 @@ docs:
   tags:
     - epfl-cpu
 
-# pages:
-#   stage: deploy
-#   cache:
-#     key:
-#       files:
-#         - uv.lock
-#       prefix: docs
-#     paths:
-#       - .venv
-#   rules:
-#     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-#   script:
-#     - uv sync --locked --group docs
-#     - uv run sphinx-build -W --keep-going -b html docs public
-#   artifacts:
-#     paths:
-#       - public
-#   tags:
-#     - epfl-cpu
+pages:
+  stage: deploy
+  cache:
+    key:
+      files:
+        - uv.lock
+      prefix: docs
+    paths:
+      - .venv
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - uv sync --locked --group docs
+    - uv run sphinx-build -W --keep-going -b html docs public
+  artifacts:
+    paths:
+      - public
+  tags:
+    - epfl-cpu

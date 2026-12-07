@@ -3,8 +3,10 @@ name = "jehls"
 version = "0.1.0"
 description = "JAX-based 2D elastohydrodynamic lubrication solver for HPC clusters"
 readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
-authors = [{ name = "Jacopo Bilotto" }]
+authors = [{ name = "Jacopo Bilotto" }, { name = "Joaquin Garcia-Suarez" }]
 keywords = ["elastohydrodynamic lubrication", "EHL", "JAX", "HPC", "tribology"]
 dependencies = [
     "jax>=0.4.38",
@@ -15,13 +17,17 @@ dependencies = [
     "optax>=0.2.0",
     "tqdm>=4.66.0",
     "mlflow>=3.16.0",
-    "pyvista>=0.49.0",
 ]
 
 [project.optional-dependencies]
 cuda12 = ["jax[cuda12]>=0.4.38"]
 
+[project.urls]
+Repository = "https://gitlab.epfl.ch/bilotto/jehls"
+Issues = "https://gitlab.epfl.ch/bilotto/jehls/-/issues"
+
 [tool.uv]
+package = false
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 
 [dependency-groups]

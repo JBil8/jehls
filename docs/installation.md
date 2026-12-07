@@ -20,6 +20,10 @@ uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
 ```
 
+JEHLS is an application, not a pip-installable package: clone the repository,
+create the environment with `uv sync`, and run the entry points with `uv run`
+(for reproducible runs use `uv sync --locked`).
+
 Do not load system CUDA modules when using the `cuda12` extra;
 `LD_LIBRARY_PATH` collisions break the bundled wheels.
 

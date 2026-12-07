@@ -46,6 +46,10 @@ uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
 ```
 
+JEHLS is an application, not a pip-installable package: clone the repository,
+create the environment with `uv sync`, and run the entry points with `uv run`
+(for reproducible runs use `uv sync --locked`).
+
 Do not load system CUDA modules when using the `cuda12` extra; `LD_LIBRARY_PATH`
 collisions break the bundled wheels.
 
@@ -172,14 +176,10 @@ are exposed by the CLI.
 - Bitwise reproducibility across different hardware/driver stacks is not
   guaranteed; pin the JAX/XLA version and GPU type when exact agreement matters.
 
-Figure-generation and analysis scripts are maintained in a separate private
-repository and are not distributed with this application. They are available to
-reviewers on request and will be archived with the paper.
-
 ## Development
 
 ```bash
-uv run pre-commit install   # lint + formatting + repository hygiene
+git config core.hooksPath .githooks   # one-time per clone: enable the commit hook
 uv run ruff check .
 uv run ruff format --check .
 uv run pyright
@@ -187,6 +187,12 @@ uv run pytest               # fast suite; slow FP64 FFT tests are excluded
 uv run pytest -m slow       # slow float64 FFT tests
 ```
 
+Do not run `pre-commit install`; the tracked `.githooks/pre-commit` already
+covers lint, formatting and repository hygiene (see `docs/development.md`).
+
 ## License
 
-A license will be added before the public release.
+JEHLS is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See [LICENSE](LICENSE) for the full text.
