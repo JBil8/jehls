@@ -13,6 +13,7 @@ authors:
     given-names: Jean-François
     orcid: 'https://orcid.org/0000-0002-1728-1844'
 version: 0.1.0
+date-released: 2026-12-07
 repository-code: 'https://gitlab.epfl.ch/bilotto/jehls.git'
 identifiers:
   - type: doi
