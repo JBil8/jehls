@@ -1,7 +1,12 @@
-# CI for JEHLS: lint, typecheck, fast test suite and a strict docs build on
-# CPU-only EPFL runners. Private-development counterpart of the public GitHub
-# workflows in .github/workflows/; both run the same commands through
+# CI for JEHLS: lint, typecheck, fast test suite and a strict docs build on the
+# authors' own CPU-only runner. Private-development counterpart of the public
+# GitHub workflows in .github/workflows/; both run the same commands through
 # ./ci/checks.sh, which is the single source of truth for the checks.
+#
+# Triggers: merge requests, tags and manual web runs only. Direct pushes to the
+# default branch do not start a pipeline — day-to-day changes are gated locally
+# by ./ci/checks.sh — and because the runner is a workstation that is often
+# offline, every rule here is something a human asks for explicitly.
 #
 # The cuda12 extra is deliberately NOT installed here: the suite is CPU-only,
 # exactly like the cluster-side test runs.
@@ -22,6 +27,9 @@ default:
   image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
   tags:
     - epfl-cpu
+  # Lets a newer pipeline cancel a still-pending one (requires GitLab's
+  # "Auto-cancel redundant pipelines" project setting, which is on by default).
+  interruptible: true
   cache:
     key:
       files:
@@ -32,8 +40,8 @@ default:
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "web"
 
 lint:
   stage: check

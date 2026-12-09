@@ -34,9 +34,13 @@ interpreter path into `.git/hooks`, and it refuses to run while
   `./ci/checks.sh` on pull requests, on pushes to `main` and on `v*` tags;
   `docs.yml` builds the docs on pull requests and publishes them to
   <https://JBil8.github.io/jehls/> from `main` and from tags.
-- **GitLab at EPFL** (`.gitlab-ci.yml`) runs the same jobs on CPU-only runners
-  for day-to-day private development. It is not publicly reachable and is not
-  linked from these docs. There is no GitLab Pages job: publishing is GitHub's.
+- **GitLab at EPFL** (`.gitlab-ci.yml`) runs the same jobs on the authors' own
+  CPU-only runner for private development. It is not publicly reachable and is
+  not linked from these docs. That runner is a workstation rather than an
+  always-on shared one, so pipelines start only on merge requests, on tags and
+  on manual web runs: direct pushes to `main` are gated locally by
+  `./ci/checks.sh`, and a queued pipeline simply waits until the runner is back
+  online. There is no GitLab Pages job: publishing is GitHub's.
 - **External contributors**: fork <https://github.com/JBil8/jehls>, branch from
   `main`, and open a pull request. CI and the docs build must be green before
   merge; maintainers merge on GitHub and pull the result back into the private
