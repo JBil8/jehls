@@ -2,6 +2,11 @@ name: CI
 
 # Public CI. Runs the exact same checks as the private GitLab pipeline and as
 # `./ci/checks.sh` locally: the script, not this file, owns the command list.
+#
+# Actions are pinned to commit SHAs (with the version in a comment) so a moved
+# or deleted tag cannot silently change what runs with the repository token.
+# `astral-sh/setup-uv` publishes no floating major tag at all, so a SHA is the
+# only stable pin there. Dependabot (.github/dependabot.yml) keeps them fresh.
 
 on:
   push:
@@ -26,10 +31,10 @@ jobs:
       JAX_ENABLE_X64: "True"
       UV_LINK_MODE: copy
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: "3.12"
