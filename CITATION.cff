@@ -14,7 +14,8 @@ authors:
     orcid: 'https://orcid.org/0000-0002-1728-1844'
 version: 0.1.0
 date-released: 2026-12-07
-repository-code: 'https://gitlab.epfl.ch/bilotto/jehls.git'
+url: 'https://JBil8.github.io/jehls/'
+repository-code: 'https://github.com/JBil8/jehls.git'
 identifiers:
   - type: doi
     value: 10.5281/zenodo.24936005

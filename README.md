@@ -2,6 +2,9 @@
 
 # JEHLS
 
+[![CI](https://github.com/JBil8/jehls/actions/workflows/ci.yml/badge.svg)](https://github.com/JBil8/jehls/actions/workflows/ci.yml)
+[![Docs](https://github.com/JBil8/jehls/actions/workflows/docs.yml/badge.svg)](https://JBil8.github.io/jehls/)
+
 A 2D-surface (3D geometry) Elastohydrodynamic Lubrication (EHL) solver built
 with JAX and targeted at high-performance computing clusters. It couples the
 Reynolds equation with elastic deformation through FFT-based Boussinesq
@@ -23,9 +26,10 @@ uv sync --group docs
 uv run sphinx-build -W -b html docs docs/_build/html
 ```
 
-CI builds the docs on every merge request and publishes them to GitLab Pages
-from the default branch (the URL is listed under Deploy → Pages in the
-project settings). Start reading at `docs/index.md`.
+The published documentation lives at <https://JBil8.github.io/jehls/>. GitHub
+Actions rebuilds and deploys it on every push to `main` and on each `v*` tag,
+and builds it (without deploying) on every pull request. Start reading at
+`docs/index.md`.
 
 ## Requirements
 
@@ -41,7 +45,7 @@ truth for reproducible runs.
 ## Installation
 
 ```bash
-git clone https://gitlab.epfl.ch/bilotto/jehls.git
+git clone https://github.com/JBil8/jehls.git
 cd jehls
 uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
@@ -54,8 +58,8 @@ create the environment with `uv sync`, and run the entry points with `uv run`
 Do not load system CUDA modules when using the `cuda12` extra; `LD_LIBRARY_PATH`
 collisions break the bundled wheels.
 
-A read-only GitHub mirror may be available; use the canonical GitLab repository
-for issues and pull requests.
+The GitHub repository is the canonical public source: report bugs and open pull
+requests at <https://github.com/JBil8/jehls/issues>.
 
 ## Quick start (CPU)
 
@@ -191,16 +195,26 @@ If you use this software, please cite the manuscript and the metadata in
 ## Development
 
 ```bash
-git config core.hooksPath .githooks   # one-time per clone: enable the commit hook
-uv run ruff check .
-uv run ruff format --check .
-uv run pyright
-uv run pytest               # fast suite; slow FP64 FFT tests are excluded
-uv run pytest -m slow       # slow float64 FFT tests
+git config core.hooksPath .githooks   # one-time per clone: enable the tracked hooks
+./ci/checks.sh                        # lint, format, typecheck, fast test suite
+./ci/checks.sh --docs                 # the above, plus the strict Sphinx build
+uv run pytest -m slow                 # slow float64 FFT tests (excluded by default)
 ```
 
+`ci/checks.sh` is the single source of truth for the checks: CI does not
+duplicate the commands, so a green local run means a green pipeline. It pins the
+environment CPU-only like the runners, and re-syncs `.venv` with
+`uv sync --locked --group dev` (which drops the `cuda12` extra — restore it with
+`uv sync --extra cuda12` before running on a GPU).
+
 Do not run `pre-commit install`; the tracked `.githooks/pre-commit` already
-covers lint, formatting and repository hygiene (see `docs/development.md`).
+covers lint, formatting and repository hygiene, and `.githooks/pre-push` refuses
+to push anything but `main` and `v*` tags to the public remote (see
+`docs/development.md`).
+
+Contributions are welcome as pull requests against `main` on GitHub: CI and the
+docs build run on every pull request, and merged changes are synchronised back
+to the authors' private development remote.
 
 ## License
 

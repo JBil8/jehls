@@ -3,23 +3,44 @@
 ## Checks
 
 ```bash
-git config core.hooksPath .githooks   # one-time per clone: enable the commit hook
-uv run ruff check .
-uv run ruff format --check .
-uv run pyright
-uv run pytest               # fast suite; slow FP64 FFT tests are excluded
-uv run pytest -m slow       # slow float64 FFT tests
+git config core.hooksPath .githooks   # one-time per clone: enable the tracked hooks
+./ci/checks.sh                        # lint, format, typecheck, fast test suite
+./ci/checks.sh --docs                 # the above, plus the strict Sphinx build
+./ci/checks.sh --no-sync              # reuse the current .venv instead of `uv sync`
+uv run pytest -m slow                 # slow float64 FFT tests (excluded by default)
 ```
 
-The commit hook lives in the tracked `.githooks/pre-commit` and resolves the
-virtualenv relative to the git root, so moving the repository cannot break it.
+`ci/checks.sh` is the single source of truth for the four checks: neither CI
+system repeats the command list. The script pins `JAX_PLATFORM_NAME=cpu` and
+`JAX_ENABLE_X64=True` the way the runners do, and mirrors their
+`uv sync --locked --group dev` — note that this drops the `cuda12` extra from the
+local `.venv`, so re-run `uv sync --extra cuda12` before working on a GPU (the
+script prints a reminder when it does this).
+
+The hooks live in the tracked `.githooks/` directory and resolve the virtualenv
+relative to the git root, so moving the repository cannot break them:
+
+- `.githooks/pre-commit` runs ruff and the repository-hygiene checks;
+- `.githooks/pre-push` refuses to push anything but `main` and `v*` tags to the
+  public `github` remote, and rejects force-pushes or deletions there.
+
 Do not run `pre-commit install`: its stock template writes an absolute
 interpreter path into `.git/hooks`, and it refuses to run while
 `core.hooksPath` is set.
 
-CI runs lint, typecheck and the fast suite on merge requests and on the
-default branch, CPU-only (`.gitlab-ci.yml`, mirroring
-`.github/workflows/ci.yml`). The docs build is a separate job.
+## Continuous integration
+
+- **GitHub Actions** (`.github/workflows/`) is the public CI. `ci.yml` runs
+  `./ci/checks.sh` on pull requests, on pushes to `main` and on `v*` tags;
+  `docs.yml` builds the docs on pull requests and publishes them to
+  <https://JBil8.github.io/jehls/> from `main` and from tags.
+- **GitLab at EPFL** (`.gitlab-ci.yml`) runs the same jobs on CPU-only runners
+  for day-to-day private development. It is not publicly reachable and is not
+  linked from these docs. There is no GitLab Pages job: publishing is GitHub's.
+- **External contributors**: fork <https://github.com/JBil8/jehls>, branch from
+  `main`, and open a pull request. CI and the docs build must be green before
+  merge; maintainers merge on GitHub and pull the result back into the private
+  development remote.
 
 ## Documentation
 

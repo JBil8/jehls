@@ -23,8 +23,10 @@ dependencies = [
 cuda12 = ["jax[cuda12]>=0.4.38"]
 
 [project.urls]
-Repository = "https://gitlab.epfl.ch/bilotto/jehls"
-Issues = "https://gitlab.epfl.ch/bilotto/jehls/-/issues"
+Homepage = "https://github.com/JBil8/jehls"
+Documentation = "https://JBil8.github.io/jehls/"
+Repository = "https://github.com/JBil8/jehls"
+Issues = "https://github.com/JBil8/jehls/issues"
 
 [tool.uv]
 package = false

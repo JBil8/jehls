@@ -1,10 +1,22 @@
-name: ci
+name: CI
+
+# Public CI. Runs the exact same checks as the private GitLab pipeline and as
+# `./ci/checks.sh` locally: the script, not this file, owns the command list.
 
 on:
   push:
-    branches: [main, master]
-    tags: ["*"]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -14,17 +26,13 @@ jobs:
       JAX_ENABLE_X64: "True"
       UV_LINK_MODE: copy
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
-      - name: Install
-        run: uv sync --locked --group dev
-      - name: Lint
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-      - name: Typecheck
-        run: uv run pyright
-      - name: Test
-        run: uv run pytest -n auto
+          python-version: "3.12"
+
+      - name: Run checks
+        run: ./ci/checks.sh

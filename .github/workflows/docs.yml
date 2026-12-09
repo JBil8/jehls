@@ -1,0 +1,69 @@
+name: Docs
+
+# Builds the Sphinx documentation on pull requests (validation only) and
+# publishes it to GitHub Pages from `main` and from `v*` tags.
+#
+# The build command lives in ./ci/checks.sh (--docs-only), so a local
+# `./ci/checks.sh --docs` reproduces exactly what is deployed here.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Build Sphinx docs
+        run: ./ci/checks.sh --docs-only
+
+      - name: Configure Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v6
+
+      # Without this, Pages runs Jekyll, which drops Sphinx's `_static/` and
+      # `_sources/` (directories starting with an underscore).
+      - name: Disable Jekyll
+        if: github.event_name != 'pull_request'
+        run: touch docs/_build/html/.nojekyll
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build/html
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

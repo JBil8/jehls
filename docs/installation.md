@@ -14,7 +14,7 @@ truth for reproducible runs.
 ## Environment
 
 ```bash
-git clone https://gitlab.epfl.ch/bilotto/jehls.git
+git clone https://github.com/JBil8/jehls.git
 cd jehls
 uv sync                  # CPU-only environment (tests, small runs)
 uv sync --extra cuda12   # CUDA 12 JAX wheels
@@ -27,8 +27,8 @@ create the environment with `uv sync`, and run the entry points with `uv run`
 Do not load system CUDA modules when using the `cuda12` extra;
 `LD_LIBRARY_PATH` collisions break the bundled wheels.
 
-A read-only GitHub mirror may be available; use the canonical GitLab
-repository for issues and pull requests.
+The GitHub repository is the canonical public source: report bugs and open pull
+requests at <https://github.com/JBil8/jehls/issues>.
 
 ## Environment variables
 

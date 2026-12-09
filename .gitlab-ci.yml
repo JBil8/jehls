@@ -1,8 +1,16 @@
-# CI for JEHLS: lint + fast test suite on CPU-only runners.
-# the cluster; the cuda12 extra is NOT installed here.
+# CI for JEHLS: lint, typecheck, fast test suite and a strict docs build on
+# CPU-only EPFL runners. Private-development counterpart of the public GitHub
+# workflows in .github/workflows/; both run the same commands through
+# ./ci/checks.sh, which is the single source of truth for the checks.
+#
+# The cuda12 extra is deliberately NOT installed here: the suite is CPU-only,
+# exactly like the cluster-side test runs.
+#
+# Publishing is GitHub's job: the docs are deployed to GitHub Pages by
+# .github/workflows/docs.yml, so this project has no `pages` job (a private
+# GitLab Pages site would only duplicate it behind a login wall).
 stages:
   - check
-  - deploy
 
 variables:
   UV_LINK_MODE: copy
@@ -64,25 +72,5 @@ docs:
   script:
     - uv sync --locked --group docs
     - uv run sphinx-build -W --keep-going -b html docs docs/_build/html
-  tags:
-    - epfl-cpu
-
-pages:
-  stage: deploy
-  cache:
-    key:
-      files:
-        - uv.lock
-      prefix: docs
-    paths:
-      - .venv
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  script:
-    - uv sync --locked --group docs
-    - uv run sphinx-build -W --keep-going -b html docs public
-  artifacts:
-    paths:
-      - public
   tags:
     - epfl-cpu

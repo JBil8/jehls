@@ -46,6 +46,7 @@ scratch/
 
 # Documentation
 docs/_build/
+_site/
 # Keep documentation figures despite the global *.png ignore above.
 !docs/**/*.png
 
