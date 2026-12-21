@@ -1,0 +1,13 @@
+name = "ehl"
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "20c73142afa995ac9c8fb80a9bb585a55ca38308"
+
+[[require]]
+name = "repl"
+scope = "leanprover-community"
+git = "https://github.com/leanprover-community/repl"
+rev = "adbbfcb9d4e61c12db96c45d227de92f21cc17dd"

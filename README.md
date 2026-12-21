@@ -31,6 +31,17 @@ Actions rebuilds and deploys it on every push to `main` and on each `v*` tag,
 and builds it (without deploying) on every pull request. Start reading at
 `docs/index.md`.
 
+### Lean formalization (optional)
+
+The [`Lean/`](Lean/README.md) directory contains a separate, pinned Lean 4 +
+Mathlib companion to Appendix C of the manuscript (`arXiv:2612.11544`). It
+machine-checks the conditional energy stability of the normal-impact EHL scheme
+for the INERTIAL regime with no sliding, no thermal source, time-independent
+surface geometry, and positive face gaps, under the paper's stated assumptions.
+Lean is not required to install, run, or extend JEHLS and is not part of the
+Python test suite. See [`Lean/README.md`](Lean/README.md) for the scope,
+toolchain pin, and verification instructions.
+
 ## Requirements
 
 - Linux x86_64, Python 3.12.
