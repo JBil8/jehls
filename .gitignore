@@ -44,6 +44,9 @@ AGENTS.md
 # scratch (harness caches)
 scratch/
 
+# Lean / Mathlib build cache
+.lake/
+
 # Documentation
 docs/_build/
 _site/
